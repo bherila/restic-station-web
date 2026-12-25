@@ -289,7 +289,7 @@ components:
           type: array
           nullable: true
           maxItems: 200
-          description: Null when the computer can't read them. The console then keeps what it has.
+          description: Null when the computer can't read them. The console then keeps what it has, and shows that the computer needs attention.
           items:
             $ref: '#/components/schemas/Set'
         runs:

@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -44,7 +45,8 @@ return new class extends Migration
         Schema::create('runs', function (Blueprint $table) {
             $table->id();
             $table->foreignUuid('computer_id')->constrained()->cascadeOnDelete();
-            $table->string('run_id', 100);
+            // MariaDB would otherwise take "RunA" and "runa" for the same run.
+            $table->string('run_id', 100)->collation(DB::getDriverName() === 'sqlite' ? 'binary' : 'utf8mb4_bin');
             $table->string('group_id', 100);
             $table->string('kind', 30);
             $table->uuid('set_id');

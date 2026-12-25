@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Computers\Connections;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
 use App\Models\User;
@@ -91,6 +92,22 @@ final class ConnectingTest extends TestCase
         $answer = $this->withToken($this->key)->postJson(self::CONNECTION.'/confirm')->assertConflict();
         $this->assertDescribed($answer, 'post', self::CONNECTION.'/confirm');
         $this->assertDatabaseCount('computers', 0);
+    }
+
+    /** One request asks for the state while another confirms. */
+    public function test_a_confirm_between_two_reads_is_not_the_end(): void
+    {
+        $this->claim($this->start());
+        $confirmed = false;
+        DB::listen(function () use (&$confirmed): void {
+            if (! $confirmed) {
+                $confirmed = true;
+                app(Connections::class)->confirm($this->key);
+            }
+        });
+
+        $this->withToken($this->key)->getJson(self::CONNECTION)->assertOk()->assertJsonPath('data.status', 'connected');
+        $this->assertTrue($confirmed);
     }
 
     public function test_confirming_can_be_repeated_days_later(): void

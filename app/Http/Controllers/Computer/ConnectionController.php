@@ -38,11 +38,12 @@ final readonly class ConnectionController
     public function show(Request $request): Response
     {
         $key = $request->attributes->get('key');
+        // The request first. A confirm that finishes between the two reads is then still seen.
+        $waiting = $this->connections->forKey($key);
         $computer = $this->connections->computer($key);
         if ($computer !== null) {
             return $this->answer('connected', $computer->user);
         }
-        $waiting = $this->connections->forKey($key);
 
         return match (true) {
             $waiting === null => ComputerKey::notConnected(),

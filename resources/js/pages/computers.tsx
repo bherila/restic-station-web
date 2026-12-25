@@ -22,9 +22,16 @@ export function Computers() {
             (error: unknown) => { if (!request.signal.aborted) { setComputers(null); setProblem(explain(error)); } },
         );
         void load();
-        const timer = setInterval(() => void load(), refreshEvery);
+        // Not in the background, where it would keep someone signed in for as long as the tab exists.
+        const refresh = () => { if (!document.hidden) void load(); };
+        const timer = setInterval(refresh, refreshEvery);
+        document.addEventListener('visibilitychange', refresh);
 
-        return () => { clearInterval(timer); request.abort(); };
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            request.abort();
+        };
     }, [attempt]);
 
     return (

@@ -174,12 +174,20 @@ final class CheckInTest extends TestCase
 
     public function test_a_computer_that_cannot_read_its_sets_keeps_them_here(): void
     {
-        $this->checkIn();
-        $this->checkIn(['sets' => null, 'needsAttention' => true])->assertNoContent();
+        $sets = self::report()['sets'];
+        $sets[0]['running'] = true;
+        $this->checkIn(['sets' => $sets]);
+        $this->checkIn(['sets' => null])->assertNoContent();
         $this->assertRequestDescribed('post', self::CHECK_INS);
 
         $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.needsAttention', true)
-            ->assertJsonPath('data.0.sets.0.name', 'Documents');
+            ->assertJsonPath('data.0.sets.0.name', 'Documents')->assertJsonPath('data.0.sets.0.running', false);
+    }
+
+    public function test_run_ids_that_differ_in_case_are_different_runs(): void
+    {
+        $this->checkIn(['runs' => [self::backup(['id' => 'RunA']), self::backup(['id' => 'runa'])]]);
+        $this->assertDatabaseCount('runs', 2);
     }
 
     public function test_a_wrong_clock_does_not_change_when_we_expect_the_next_check_in(): void

@@ -59,6 +59,14 @@ test('the page refreshes itself, and a failure replaces what it showed', async (
     await vi.advanceTimersByTimeAsync(60_000);
     await screen.findByText('renamed');
 
+    const calls = answers.mock.calls.length;
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(answers.mock.calls.length).toBe(calls);
+    hidden.mockRestore();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(answers.mock.calls.length).toBe(calls + 1);
+
     answers.mockImplementation(() => json({}, 500));
     await vi.advanceTimersByTimeAsync(60_000);
     await screen.findByRole('alert');
