@@ -11,7 +11,7 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
-        // Alerts to everyone else wait while a mail server doesn't answer.
+        // Someone waits for the test email. SendAlerts has more time.
         config(['mail.mailers.smtp.timeout' => 20]);
 
         // Per key, so one computer can't use up the turn of another behind the same address. The

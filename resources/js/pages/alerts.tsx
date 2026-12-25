@@ -101,7 +101,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 <legend className="float-left mb-3 w-full font-semibold">Email me when</legend>
                 <div className="clear-both">
                     <Choice checked={choices.backupFailed} change={(backupFailed) => choose({ backupFailed })} title="A backup fails twice in a row">
-                        One failure is often just a sleeping disk or a lost connection. This includes copies to a second destination.
+                        One failure is often just a sleeping disk or a lost connection. This includes copies to a second destination, but not one that is offline.
                     </Choice>
                     <Choice checked={choices.silent} change={(silent) => choose({ silent })} title="A computer goes silent">
                         No contact for longer than the time below. A computer that is switched off can’t tell you itself.

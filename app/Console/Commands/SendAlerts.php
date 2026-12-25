@@ -20,9 +20,12 @@ use Throwable;
 final class SendAlerts extends Command
 {
     /** Longer than a run can take, or two could send the same email. */
-    private const int SECONDS_LOCKED = 900;
+    private const int SECONDS_LOCKED = 1200;
 
     private const int SECONDS_TO_START_SENDING = 600;
+
+    /** A mail server can take a while to confirm an email it already has. Giving up would send it again. */
+    private const int SECONDS_TO_ANSWER = 120;
 
     public function handle(Watch $watch, Scan $scan, Email $email): int
     {
@@ -44,13 +47,17 @@ final class SendAlerts extends Command
     private function lookAndSend(Watch $watch, Scan $scan, Email $email): bool
     {
         $deadline = now()->addSeconds(self::SECONDS_TO_START_SENDING);
-        $since = $watch->look();
+        $silenceCounts = $watch->look();
 
         $computers = Computer::whereNull('disconnected_at')->orWhereHas('alerts')->pluck('id');
-        $done = $this->each($computers, fn (string $id) => $scan->computer($id, $since));
+        $done = $this->each($computers, fn (string $id) => $scan->computer($id, $silenceCounts));
 
-        // Until there are mail settings, everything waits. /health says so.
-        if (Email::isSetUp()) {
+        // Checked here too, because this can have other settings than the web server.
+        if (! Email::isSetUp()) {
+            $this->warn('There are no mail settings, so nothing was sent.');
+            $done = false;
+        } else {
+            config(['mail.mailers.smtp.timeout' => self::SECONDS_TO_ANSWER]);
             $people = User::whereNotNull('alert_email_failing_since')->orWhereHas('computers.alerts',
                 fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->pluck('id');
             $done = $this->each($people, function (int $id) use ($email, $deadline): void {

@@ -48,7 +48,7 @@ final class AlertsTest extends TestCase
         $owner = User::factory()->create(['email' => 'sam@example.com']);
         $this->computer = Computer::factory()->for($owner)->create(['name' => 'sams-laptop', 'key_hash' => hash('sha256', self::KEY)]);
         // Someone has been looking for a while.
-        DB::table('alert_watch')->update(['watching_since' => '2026-01-01 00:00:00', 'looked_at' => now()]);
+        DB::table('alert_watch')->update(['silence_counts_from' => '2026-01-01 00:00:00', 'looked_at' => now()]);
     }
 
     public function test_two_failures_in_a_row_are_one_email_and_a_good_backup_is_another(): void
@@ -187,9 +187,14 @@ final class AlertsTest extends TestCase
         $this->wait(80);
         $this->assertCount(1, $this->news());
 
-        $this->choose(['silentAfterDays' => 30]);
+        $this->choose(['silentAfterDays' => 7]);
         $this->assertSame([], $this->news());
-        $this->assertDatabaseCount('alerts', 0);
+        // Nor is it a new silence later.
+        $this->wait(8 * 24);
+        $this->assertSame([], $this->news());
+
+        $this->report();
+        $this->assertSame(['Solved: sams-laptop is in contact again'], $this->news());
     }
 
     /** The check-ins that are missing may have found nobody home. */
@@ -201,6 +206,42 @@ final class AlertsTest extends TestCase
         $this->wait(23);
         $this->assertSame([], $this->news());
         $this->wait(2);
+        $this->assertCount(1, $this->news());
+    }
+
+    public function test_a_server_that_is_off_most_of_every_day_still_notices_silence(): void
+    {
+        $this->report();
+        $news = [];
+        for ($day = 1; $day <= 5; $day++) {
+            for ($hour = 1; $hour <= 8; $hour++) {
+                $this->travel(1)->hours();
+                foreach ($this->news() as $subject) {
+                    $news[] = "day $day, hour $hour: $subject";
+                }
+            }
+            $this->travel(16)->hours();
+        }
+        // Not right after it starts, because the computer may have tried while it was off.
+        $this->assertSame(['day 4, hour 6: sams-laptop: no contact for 3 days'], $news);
+    }
+
+    public function test_a_computer_that_no_longer_says_whether_more_runs_follow_is_heard(): void
+    {
+        $this->more = ['moreRuns' => true];
+        $this->report(['failed']);
+        $this->more = [];
+        $this->report(['failed']);
+        $this->assertCount(1, $this->news());
+    }
+
+    public function test_the_last_run_is_the_last_that_arrived(): void
+    {
+        // The clock was once ahead.
+        $this->startedAt = '2036-03-01T09:30:00Z';
+        $this->report(['success']);
+        $this->startedAt = '2026-03-01T09:30:00Z';
+        $this->report(['failed'], ['failed']);
         $this->assertCount(1, $this->news());
     }
 
@@ -331,6 +372,42 @@ final class AlertsTest extends TestCase
         $this->getJson('/health')->assertOk();
     }
 
+    public function test_someone_without_a_mailbox_can_be_muted(): void
+    {
+        Exceptions::fake();
+        $this->report(['failed'], ['failed']);
+        $this->breakMail();
+        $this->artisan('alerts:send');
+        $this->travel(61)->minutes();
+        $this->artisan('alerts:send');
+        $this->getJson('/health')->assertServiceUnavailable();
+        $this->artisan('alerts:mute')->expectsOutputToContain('sam@example.com since 2026-03-01 12:00:00 UTC')->assertSuccessful();
+
+        $this->artisan('alerts:mute', ['email' => 'nobody@example.com'])->assertFailed();
+        $this->getJson('/health')->assertServiceUnavailable();
+        $this->artisan('alerts:mute', ['email' => 'sam@example.com'])->assertSuccessful();
+        $this->getJson('/health')->assertOk();
+        $this->assertSame([], $this->news());
+        $this->asOwner()->getJson('/api/v1/alerts')->assertJsonPath('data.choices.backupFailed', false);
+    }
+
+    public function test_a_run_that_takes_too_long_leaves_the_rest_for_the_next(): void
+    {
+        Exceptions::fake();
+        $this->report(['failed'], ['failed']);
+        Computer::factory()->create(['created_at' => now()->subDays(9)]);
+        $sent = 0;
+        $this->mailServer(function () use (&$sent): void {
+            $sent++;
+            $this->travel(11)->minutes();
+        });
+
+        $this->artisan('alerts:send')->assertFailed();
+        $this->assertSame(1, $sent);
+        $this->artisan('alerts:send')->assertSuccessful();
+        $this->assertSame(2, $sent);
+    }
+
     public function test_a_problem_that_ended_before_anyone_heard_of_it_is_no_news(): void
     {
         Exceptions::fake();
@@ -355,7 +432,8 @@ final class AlertsTest extends TestCase
         $this->artisan('alerts:send');
         $this->assertNotNull(Alert::sole()->solved_at);
         Mail::fake();
-        $this->report(['failed'], ['failed']);
+        // Once is enough: nobody was told that it worked in between.
+        $this->report(['failed']);
 
         $this->assertSame([], $this->news());
         $this->assertNull(Alert::sole()->solved_at);
@@ -426,6 +504,10 @@ final class AlertsTest extends TestCase
         Mail::assertNothingSent();
         $this->assertNull(Alert::sole()->mailed_at);
         $this->get('/health')->assertServiceUnavailable();
+        // The web server can have other settings than the scheduler. Then nothing goes out either.
+        config(['mail.default' => 'smtp']);
+        $this->get('/health')->assertServiceUnavailable();
+        config($settings);
         $this->assertDescribed($this->asOwner()->getJson('/api/v1/alerts')->assertJsonPath('data.emailProblem', 'not_set_up'), 'get', '/api/v1/alerts');
         $this->assertDescribed($this->postJson('/api/v1/alerts/test')->assertServiceUnavailable(), 'post', '/api/v1/alerts/test');
     }
@@ -504,6 +586,8 @@ final class AlertsTest extends TestCase
 
     private int $tries = 0;
 
+    private string $startedAt = '2026-03-01T09:30:00Z';
+
     /** A check-in. Each run is a status, and then a problem, a kind and a destination if they matter. */
     private function report(array ...$runs): void
     {
@@ -522,7 +606,7 @@ final class AlertsTest extends TestCase
             'runs' => array_map(fn (array $run): array => [
                 'id' => 'run-'.++$this->run, 'groupId' => 'run', 'kind' => $run[2] ?? 'backup', 'setId' => self::SET,
                 'destinationId' => $run[3] ?? self::OFFICE, 'status' => $run[0], 'trigger' => 'scheduled',
-                'startedAt' => '2026-03-01T09:30:00Z', 'problem' => $run[1] ?? null,
+                'startedAt' => $this->startedAt, 'problem' => $run[1] ?? null,
             ], array_values($runs)),
             ...$this->more,
         ])->assertNoContent();

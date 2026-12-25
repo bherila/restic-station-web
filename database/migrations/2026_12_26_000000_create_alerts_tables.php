@@ -47,8 +47,8 @@ return new class extends Migration
         // One row: whether anyone is looking.
         Schema::create('alert_watch', function (Blueprint $table) {
             $table->unsignedTinyInteger('id')->primary();
-            // Without a longer break.
-            $table->dateTime('watching_since')->nullable();
+            // Until then, computers get time to report after a break of this server.
+            $table->dateTime('silence_counts_from')->nullable();
             $table->dateTime('looked_at')->nullable();
             // The last time that nothing went wrong.
             $table->dateTime('finished_at')->nullable();

@@ -12,17 +12,29 @@ final class Watch
     /** Longer than one run may take, plus the wait for the next. */
     private const int MINUTES_UNTIL_LATE = 30;
 
-    private const int HOURS_OF_BREAK = 1;
+    /** A shorter break is no reason that a computer is days late. */
+    private const int MINUTES_OF_BREAK = 60;
 
-    /** @return CarbonImmutable since when there was no longer break */
-    public function look(): CarbonImmutable
+    private const int MOST_MINUTES_TO_REPORT = 24 * 60;
+
+    /**
+     * After a break of this server, computers get a quarter of its length to report, up to a day: they
+     * may have tried in vain. Not more, or a server that is off every night would never call one silent.
+     *
+     * @return bool whether a computer that is overdue counts as silent now
+     */
+    public function look(): bool
     {
         $before = $this->row();
-        $since = $before->watching_since === null || $this->isOlder($before->looked_at, now()->subHours(self::HOURS_OF_BREAK))
-            ? CarbonImmutable::now() : CarbonImmutable::parse($before->watching_since);
-        $this->write(['watching_since' => $since, 'looked_at' => now()]);
+        $now = CarbonImmutable::now();
+        $break = $before->looked_at === null ? INF : CarbonImmutable::parse($before->looked_at)->diffInMinutes($now);
+        $from = CarbonImmutable::parse($before->silence_counts_from ?? $now);
+        if ($break > self::MINUTES_OF_BREAK) {
+            $from = $from->max($now->addMinutes((int) min($break / 4, self::MOST_MINUTES_TO_REPORT)));
+        }
+        $this->write(['silence_counts_from' => $from, 'looked_at' => $now]);
 
-        return $since;
+        return $from->lessThanOrEqualTo($now);
     }
 
     public function finish(): void

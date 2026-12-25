@@ -62,7 +62,7 @@ final class AlertsMail extends PlainMail
             Alert::BACKUP => ["$computer: “{$set}” isn’t being backed up", "The last two backups to $destination failed. $reason"],
             Alert::COPY => ["$computer: “{$set}” isn’t being copied to $destination", "The last two copies failed. $reason"],
             Alert::DAMAGED => ["$computer: a check found a problem in the backups of “{$set}”",
-                "The repository at $destination has errors. Some backups in it may be damaged, or a part of it couldn’t be read. "
+                "The repository at $destination has errors. Some backups in it may be damaged, or a part of it couldn’t be read, for example because the connection was lost. "
                 .'Open Restic Station on that computer to see the log of the check.'],
             default => $seen === null
                 ? ["$computer: no report yet", 'It was connected on '.self::date($alert->computer->created_at).' and hasn’t reported since.']

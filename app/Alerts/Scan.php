@@ -5,7 +5,7 @@ namespace App\Alerts;
 use App\Models\Alert;
 use App\Models\Computer;
 use App\Models\Run;
-use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,12 +14,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class Scan
 {
-    /** How long a computer gets to report after this server was away. It may have tried in vain. */
-    private const int HOURS_AFTER_A_BREAK = 24;
-
-    public function computer(string $id, CarbonImmutable $watchingSince): void
+    /** @param  bool  $silenceCounts  see Watch::look() */
+    public function computer(string $id, bool $silenceCounts): void
     {
-        DB::transaction(function () use ($id, $watchingSince): void {
+        DB::transaction(function () use ($id, $silenceCounts): void {
             // Locked, so that no check-in changes it halfway.
             $computer = Computer::lockForUpdate()->find($id);
             if ($computer === null) {
@@ -28,7 +26,7 @@ final class Scan
 
             $known = $computer->alerts()->get()->keyBy(fn (Alert $alert): string => (new Finding($alert->kind, null, $alert->set_id, $alert->destination_id))->key());
             $findings = [];
-            foreach ($this->look($computer, $known->get((new Finding(Alert::SILENT, null))->key()), $watchingSince) as $finding) {
+            foreach ($this->look($computer, $known, $silenceCounts) as $finding) {
                 $findings[$finding->key()] = $finding;
             }
 
@@ -56,8 +54,11 @@ final class Scan
         }
     }
 
-    /** @return iterable<Finding> */
-    private function look(Computer $computer, ?Alert $silence, CarbonImmutable $watchingSince): iterable
+    /**
+     * @param  Collection<string, Alert>  $known
+     * @return iterable<Finding>
+     */
+    private function look(Computer $computer, Collection $known, bool $silenceCounts): iterable
     {
         if ($computer->disconnected_at !== null) {
             return;
@@ -65,13 +66,13 @@ final class Scan
 
         $owner = $computer->user;
         if ($owner->alert_silent) {
-            yield from $this->silence($computer, $silence, $watchingSince);
+            yield $this->silence($computer, $known, $silenceCounts);
         }
         foreach ($computer->sets ?? [] as $set) {
             foreach ($set['destinations'] as $destination) {
                 $where = [strtolower($set['id']), strtolower($destination['id'])];
                 if ($owner->alert_backup_failed) {
-                    yield $this->backups($computer, $destination['primary'] ? Alert::BACKUP : Alert::COPY, ...$where);
+                    yield $this->backups($computer, $known, $destination['primary'] ? Alert::BACKUP : Alert::COPY, ...$where);
                 }
                 if ($owner->alert_damaged) {
                     yield $this->checks($computer, ...$where);
@@ -80,20 +81,25 @@ final class Scan
         }
     }
 
-    /** @return iterable<Finding> */
-    private function silence(Computer $computer, ?Alert $known, CarbonImmutable $watchingSince): iterable
+    /** @param  Collection<string, Alert>  $known */
+    private function silence(Computer $computer, Collection $known, bool $counts): Finding
     {
-        if ($computer->isOverdue()) {
-            $fair = $watchingSince->addHours(self::HOURS_AFTER_A_BREAK)->isPast();
-            yield new Finding(Alert::SILENT, $fair ? true : null);
-        } elseif ($known === null || $computer->last_seen_at >= $known->created_at) {
-            yield new Finding(Alert::SILENT, false);
-        }
-        // Otherwise someone chose a longer time. It is still silent, and that isn't "solved".
+        $silence = $known->get((new Finding(Alert::SILENT, null))->key());
+
+        return new Finding(Alert::SILENT, match (true) {
+            $computer->isOverdue() => $counts ? true : null,
+            // Someone chose a longer time. It is still silent, and that isn't "solved".
+            $silence !== null && $computer->last_seen_at < $silence->created_at => null,
+            default => false,
+        });
     }
 
-    /** Two failures in a row start it, and one backup that worked ends it. */
-    private function backups(Computer $computer, string $kind, string $setId, string $destinationId): Finding
+    /**
+     * Two failures in a row start it, and one backup that worked ends it.
+     *
+     * @param  Collection<string, Alert>  $known
+     */
+    private function backups(Computer $computer, Collection $known, string $kind, string $setId, string $destinationId): Finding
     {
         $last = $this->runs($computer, $kind, $setId, $destinationId)
             // Not "skipped", when something else was running, and no word from a newer computer.
@@ -103,6 +109,8 @@ final class Scan
             $computer->more_runs || $last->isEmpty() => null,
             $last[0]->status !== 'failed' => false,
             $last->count() === 2 && $last[1]->status === 'failed' => true,
+            // It worked once in between, but nobody was told, and now it fails again.
+            $known->has((new Finding($kind, null, $setId, $destinationId))->key()) => true,
             default => null,
         };
 

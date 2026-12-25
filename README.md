@@ -138,8 +138,10 @@ Someone gets an email when, on one of their computers:
 
 They get one email when a problem starts and one when it's solved. A problem that no longer applies,
 for example because the backup set is gone, ends without an email. Each person chooses under **Alerts**
-what to hear about and how long a computer may be silent, also for a single computer. A computer that is
-in contact but has stopped making backups doesn't cause an email yet. The console shows it.
+what to hear about and how long a computer may be silent, also for a single computer.
+
+Two things don't cause an email yet: a computer that is in contact but has stopped making backups, and a
+second destination that is offline, because Restic Station then skips the copy.
 
 On the server:
 
@@ -157,8 +159,12 @@ On the server:
    settings, and no email has been waiting for more than an hour. Otherwise it answers 503. It says
    nothing else, and needs no sign-in.
 
-After a break of more than an hour, computers get a day to report before they count as silent, because
-they may have tried while the server was away.
+When emails to someone can't be sent, `php artisan alerts:mute` lists them, and the reason is in
+`storage/logs`. If their mailbox is gone, `php artisan alerts:mute alex@example.com` turns their alerts off.
+Otherwise `/health` keeps failing.
+
+After a break of more than an hour, computers get some time to report before they count as silent, up to
+a day after a long break, because they may have tried while the server was away.
 
 ## Check your changes
 

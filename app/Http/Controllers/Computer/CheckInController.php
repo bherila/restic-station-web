@@ -98,8 +98,8 @@ final class CheckInController
                 'next_contact_by' => $wait === null ? null : now()->addSeconds($wait),
                 'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
                 'needs_attention' => $report['needsAttention'] || $sets === null,
-                // Unknown now: the names stay, and nothing claims to be running.
                 'more_runs' => $report['moreRuns'] ?? false,
+                // Unknown now: the names stay, and nothing claims to be running.
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
             Run::upsert(
