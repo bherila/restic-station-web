@@ -6,13 +6,13 @@
     "require": {
         "php": "^8.5",
         "bherila/auth-laravel": "^0.35.2",
-        "laravel/framework": "^13.17"
+        "bherila/auth-manager": "0.1.54",
+        "laravel/framework": "^13.46"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
         "laravel/pail": "^1.2.5",
         "laravel/pint": "^1.27",
-        "laravel/tinker": "^3.0",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",
         "osteel/openapi-httpfoundation-testing": "^0.15",
@@ -63,11 +63,58 @@
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
         ]
     },
+    "extra": {
+        "laravel": {
+            "dont-discover": [
+                "bherila/auth-manager",
+                "laravel/passport"
+            ]
+        }
+    },
     "config": {
+        "allow-plugins": {
+            "php-http/discovery": false
+        },
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": [
+        {
+            "type": "package",
+            "package": {
+                "name": "bherila/auth-manager",
+                "version": "0.1.54",
+                "type": "project",
+                "license": "MIT",
+                "require": {
+                    "php": "^8.5",
+                    "bherila/auth-laravel": "^0.35.1",
+                    "bherila/ui": "^0.1",
+                    "firebase/php-jwt": "^7.3",
+                    "laravel/framework": "^13.46.0",
+                    "laravel/passport": "^13.13",
+                    "laravel/tinker": "^3.2",
+                    "league/flysystem-aws-s3-v3": "^3.35.3",
+                    "symfony/brevo-mailer": "^8.2",
+                    "symfony/http-client": "^8.2"
+                },
+                "autoload": {
+                    "psr-4": {
+                        "BWH\\AuthManager\\": "app/",
+                        "BWH\\AuthManager\\Database\\Factories\\": "database/factories/",
+                        "BWH\\AuthManager\\Database\\Seeders\\": "database/seeders/"
+                    }
+                },
+                "dist": {
+                    "type": "zip",
+                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.54/auth-manager-source-v0.1.54.zip",
+                    "reference": "679c21143cbe131cf1707546224c219d8115698b",
+                    "shasum": "e2087e7b8b36a14bee15d31c61a2f69b027d16b0"
+                }
+            }
+        }
+    ]
 }

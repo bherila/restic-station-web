@@ -34,6 +34,8 @@ final class PagesTest extends TestCase
 
         $this->get('/api/v1/nothing')->assertNotFound()->assertHeader('Content-Type', 'application/json');
         $this->get('/build/missing.js')->assertNotFound();
+        $this->get('/auth/login')->assertNotFound();
+        $this->get('/.well-known/nothing')->assertNotFound();
         $this->get('/oauth/nothing')->assertNotFound()->assertSee('Page not found');
     }
 

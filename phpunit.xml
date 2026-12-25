@@ -16,6 +16,11 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <env name="APP_URL" value="http://localhost" force="true"/>
+        <env name="AUTH_MANAGER_EMBEDDED" value="false" force="true"/>
+        <env name="AUTH_MANAGER_RECOVERY_EPOCH" value="1" force="true"/>
+        <env name="BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED" value="false" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="sqlite" force="true"/>
