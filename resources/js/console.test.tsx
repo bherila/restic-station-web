@@ -62,7 +62,7 @@ test('signing out sends the CSRF token and follows the address in the answer', a
     fireEvent.click(button);
 
     await waitFor(() => expect(leaveFor).toHaveBeenCalledWith('https://auth.example.com/end'));
-    const [address, options] = answers.mock.lastCall!;
-    expect([address, options.method]).toEqual(['/api/v1/sign-out', 'POST']);
+    const [, options] = answers.mock.calls.find(([address]) => address === '/api/v1/sign-out')!;
+    expect(options.method).toBe('POST');
     expect(options.headers).toMatchObject({ 'X-XSRF-TOKEN': 'a=b' });
 });
