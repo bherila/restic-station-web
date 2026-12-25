@@ -55,7 +55,9 @@ keys and passwords, a separate address will be the safer choice.
 1. Set up mail in `.env`. People sign in with a code sent to their address, and that is also how
    auth-manager knows the address is theirs. With `MAIL_MAILER=log`, the codes are in
    `storage/logs/laravel.log`, which is enough for a first try.
-2. Set `AUTH_MANAGER_EMBEDDED=true` in `.env`.
+2. Set `AUTH_MANAGER_EMBEDDED=true` in `.env`, and check `APP_URL`. It must start with `https://` and
+   have no path. On your own computer, `http://localhost` works too, with `APP_ENV=local`. For
+   `php artisan serve`, also set `PHP_CLI_SERVER_WORKERS=4`, because the app asks itself while it answers.
 3. Run this as the user that the web server runs as. It asks for your name and email address, and makes
    you the first manager. It is safe to run again, for example after `APP_URL` changed.
 
@@ -63,8 +65,8 @@ keys and passwords, a separate address will be the safer choice.
    php artisan sign-in:install
    ```
 
-4. Open the app and choose **Email me a sign-in code instead**. You can add a passkey or a password
-   afterwards, at `/auth/settings`.
+4. Open the address in `APP_URL`, not another name for the same computer, and choose **Email me a
+   sign-in code instead**. You can add a passkey or a password afterwards, at `/auth/settings`.
 
 To add someone, open `/auth`, then **People** and **Add a person**, and tick this app under **Initial
 application grants**.
@@ -84,6 +86,9 @@ On a server, also:
 - Before anyone adds a passkey, choose `WEBAUTHN_RP_ID` if you may move to a separate address later.
   Passkeys only move along under the same parent domain, which the guide above explains.
 - Make sure the server can reach itself at `APP_URL`.
+- After you restore or reset the database, raise `AUTH_MANAGER_RECOVERY_EPOCH` in `.env` by one. It starts
+  at 1. Until then, auth-manager won't confirm that anyone is still signed in, because someone you removed
+  could be back. Everyone signs in again afterwards.
 
 [auth-manager's guide](https://github.com/bherila/auth-manager/blob/main/docs/embedded-mode.md) has more
 settings. The path `/auth` is fixed here.

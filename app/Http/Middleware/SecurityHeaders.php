@@ -26,6 +26,11 @@ final class SecurityHeaders
         }
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 
+        // auth-manager also asks for HTTPS on every subdomain. Inside this app, those aren't ours to decide.
+        if ($response->headers->has('Strict-Transport-Security')) {
+            $response->headers->set('Strict-Transport-Security', 'max-age=31536000');
+        }
+
         // A shared browser must not show the last person's computers after they sign out.
         if ($request->user() !== null) {
             $response->headers->set('Cache-Control', 'private, no-store');

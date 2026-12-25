@@ -72,6 +72,9 @@
         }
     },
     "config": {
+        "allow-plugins": {
+            "php-http/discovery": false
+        },
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true

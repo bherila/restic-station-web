@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
 use Illuminate\Testing\TestResponse;
@@ -127,9 +128,7 @@ final class EmbeddedSignInTest extends TestCase
 
         $this->useSavedSettings();
         config(['app.url' => 'https://station.example.com', 'bherila-auth.oauth_client.redirect_uri' => 'https://station.example.com/oauth/callback']);
-        $this->artisan('sign-in:install')->expectsConfirmation(
-            'People sign in through http://localhost/auth now. Accounts made that way do not carry over. Switch to https://station.example.com/auth?', 'yes',
-        )->assertSuccessful();
+        $this->artisan('sign-in:install')->assertSuccessful();
         $this->assertSame('https://station.example.com/auth', $this->savedSettings()['OAUTH_PROVIDER_URL']);
         $this->assertSame(['https://station.example.com/oauth/callback'], $this->inAuthManager(fn () => PassportClient::query()->sole()->redirect_uris));
     }
@@ -141,10 +140,55 @@ final class EmbeddedSignInTest extends TestCase
 
         $this->artisan('sign-in:install', self::MANAGER)
             ->expectsConfirmation('People sign in through https://auth.example.com now. Accounts made that way do not carry over. Switch to http://localhost/auth?')
+            ->expectsOutputToContain('Nothing changed.')
             ->assertFailed();
 
         $this->assertSame($before, file_get_contents($this->directory.'/.env'));
         $this->assertDirectoryDoesNotExist($this->directory.'/keys');
+    }
+
+    public function test_a_reset_database_is_reported_until_the_recovery_epoch_is_raised(): void
+    {
+        file_put_contents($this->directory.'/high-water.json', '{"epoch":1,"high_water":40}');
+
+        $this->install()->expectsOutputToContain('AUTH_MANAGER_RECOVERY_EPOCH=2')->assertFailed();
+
+        config(['auth-manager.recovery.epoch' => 2]);
+        $this->install()->assertSuccessful();
+    }
+
+    public function test_half_a_pair_of_keys_is_replaced(): void
+    {
+        mkdir($this->directory.'/keys', 0700);
+        file_put_contents($this->directory.'/keys/oauth-private.key', 'half');
+
+        $this->install()->assertSuccessful();
+
+        $this->assertStringContainsString('PRIVATE KEY', (string) file_get_contents($this->directory.'/keys/oauth-private.key'));
+        $this->assertFileExists($this->directory.'/keys/oauth-public.key');
+    }
+
+    public function test_settings_that_the_app_would_not_read_are_reported(): void
+    {
+        file_put_contents($this->directory.'/.env', "OAUTH_CLIENT_ID=\nexport OAUTH_CLIENT_ID=\n");
+
+        $this->install()->expectsOutputToContain('.env sets one of these more than once')->assertFailed();
+    }
+
+    public function test_an_account_that_is_no_manager_is_not_turned_into_one(): void
+    {
+        $this->install()->assertSuccessful();
+        $this->inAuthManager(fn () => SignInUser::query()->sole()->forceFill(['user_role' => 'user'])->save());
+
+        $this->install()->expectsOutputToContain('auth-manager:user-roles alex@example.com --add=admin')->assertFailed();
+    }
+
+    public function test_an_address_that_auth_manager_refuses_is_named(): void
+    {
+        $start = Process::path(base_path())->env(['APP_URL' => 'http://192.0.2.10:8000'])->run([PHP_BINARY, 'artisan', 'list']);
+
+        $this->assertTrue($start->failed());
+        $this->assertStringContainsString('APP_URL, which is http://192.0.2.10:8000 now', (string) preg_replace('/\s+/', ' ', $start->output().$start->errorOutput()));
     }
 
     public function test_settings_are_shown_where_the_file_cannot_be_written(): void
@@ -171,13 +215,15 @@ final class EmbeddedSignInTest extends TestCase
         $page = $this->get('/auth/login')->assertOk();
         $policy = (string) $page->headers->get('Content-Security-Policy');
         $this->assertSame(1, preg_match("/script-src 'self' 'nonce-([A-Za-z0-9]{40})';/", $policy, $nonce), $policy);
-        $this->assertStringNotContainsString('unsafe', $policy);
         // Every script inside the page may run, or it breaks without a word on the server.
         preg_match_all('/<script(?![^>]*\bsrc=)(?![^>]*application\/json)[^>]*>/', (string) $page->getContent(), $inline);
         $this->assertNotEmpty($inline[0]);
         foreach ($inline[0] as $tag) {
             $this->assertStringContainsString("nonce=\"{$nonce[1]}\"", $tag);
         }
+
+        // Only the console's own address, not the subdomains next to it.
+        $this->assertSame('max-age=31536000', $this->get('https://localhost/auth/login')->headers->get('Strict-Transport-Security'));
 
         $this->assertStringContainsString("script-src 'self';", (string) $this->get('/sign-in')->headers->get('Content-Security-Policy'));
         $this->get('/auth/nothing')->assertNotFound();

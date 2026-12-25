@@ -9,6 +9,7 @@ use BWH\AuthManager\Support\Mount;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 
 /**
  * Runs auth-manager inside this app when config/auth-manager-embedded.php says so. Package
@@ -19,7 +20,13 @@ final class EmbeddedSignInServiceProvider extends ServiceProvider
     public function register(): void
     {
         if (config('auth-manager-embedded.enabled')) {
-            $this->app->register(EmbeddedServiceProvider::class);
+            try {
+                $this->app->register(EmbeddedServiceProvider::class);
+            } catch (InvalidArgumentException $refused) {
+                // It names its own settings, which nobody sets here: they come from APP_URL.
+                throw new InvalidArgumentException($refused->getMessage().' That comes from APP_URL, which is '.config('app.url').' now. '
+                    .'With auth-manager inside this app, it must start with https:// and have no path. http://localhost also works, but only with APP_ENV=local.', previous: $refused);
+            }
         }
     }
 

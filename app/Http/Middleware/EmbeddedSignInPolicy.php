@@ -23,9 +23,10 @@ final class EmbeddedSignInPolicy
         $response = $next($request);
 
         // Without form-action, which would also stop the way back to another app that signs in here.
+        // Some pages have their styles inside them, such as those behind links in emails.
         if (! app()->isLocal()) {
             $response->headers->set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'nonce-{$nonce}'; "
-                ."style-src 'self'; font-src 'self'; img-src 'self' data:; "
+                ."style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
                 ."connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
         }
 

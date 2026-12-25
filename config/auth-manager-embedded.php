@@ -6,7 +6,7 @@
  */
 return [
     // Decided here and not in the service provider, so that the answer survives config:cache.
-    'enabled' => (bool) env('AUTH_MANAGER_EMBEDDED', false),
+    'enabled' => filter_var(env('AUTH_MANAGER_EMBEDDED', false), FILTER_VALIDATE_BOOLEAN),
 
     // Fixed: routes/web.php keeps this path free, and passkeys and sign-ins depend on it.
     'prefix' => 'auth',
@@ -21,7 +21,7 @@ return [
             'subjects' => ['opaque' => true],
             // The first manager starts without a password they know, and may set one after
             // signing in with an emailed code.
-            'sign_in' => ['verified_password_change' => (bool) env('AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE', true)],
+            'sign_in' => ['verified_password_change' => filter_var(env('AUTH_MANAGER_ALLOW_VERIFIED_PASSWORD_CHANGE', true), FILTER_VALIDATE_BOOLEAN)],
         ],
     ],
 ];

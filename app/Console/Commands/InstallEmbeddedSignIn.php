@@ -8,13 +8,18 @@ use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User;
 use BWH\AuthManager\Services\ApplicationRegistryService;
 use BWH\AuthManager\Services\OAuthClientGrantService;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use BWH\AuthManager\Support\Mount;
+use Dotenv\Dotenv;
+use Dotenv\Repository\Adapter\ArrayAdapter;
+use Dotenv\Repository\RepositoryBuilder;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Laravel\Passport\ClientRepository;
@@ -50,19 +55,30 @@ final class InstallEmbeddedSignIn extends Command
 
         $address = rtrim((string) config('app.url'), '/').Mount::path();
         $current = config('bherila-auth.oauth_client');
-        if ($current['client_id'] && $current['base_url'] !== $address
-            && ! $this->confirm("People sign in through {$current['base_url']} now. Accounts made that way do not carry over. Switch to {$address}?")) {
-            return self::FAILURE;
-        }
 
         // Provider tables, keys and mail settings are only in place inside its context.
-        return app(EmbeddedContext::class)->run(fn (): int => $this->install($address, $current));
+        return app(EmbeddedContext::class)->run(function () use ($address, $current): int {
+            if ($current['client_id'] && $current['base_url'] !== $address && ! $this->isOurs((string) $current['client_id'])
+                && ! $this->confirm("People sign in through {$current['base_url']} now. Accounts made that way do not carry over. Switch to {$address}?")) {
+                $this->components->error('Nothing changed. To switch without this question, empty OAUTH_CLIENT_ID in .env first.');
+
+                return self::FAILURE;
+            }
+
+            return $this->install($address, $current);
+        });
     }
 
     /** @param array<string, mixed> $current */
     private function install(string $address, array $current): int
     {
         if ($this->call('auth-manager:migrate', ['--force' => true]) !== self::SUCCESS || ! $this->ensureKeys()) {
+            return self::FAILURE;
+        }
+        if (! app(RecoveryHighWater::class)->current()) {
+            $this->components->error('auth-manager found fewer sign-in records than it had before, or can\'t check them, so it won\'t confirm that people are still signed in. '
+                .'If you restored or reset the database, set AUTH_MANAGER_RECOVERY_EPOCH='.(app(RecoveryHighWater::class)->epoch() + 1).' in .env and run this again. That ends everyone\'s session. If not, see the log.');
+
             return self::FAILURE;
         }
 
@@ -78,6 +94,11 @@ final class InstallEmbeddedSignIn extends Command
                 return self::FAILURE;
             }
             $manager = $answers->validated();
+            if (User::query()->where('email', $manager['email'])->exists()) {
+                $this->components->error("{$manager['email']} already has an account, but it can't manage others or is switched off. To make it a manager, run \"php artisan auth-manager:user-roles {$manager['email']} --add=admin\", then run this again.");
+
+                return self::FAILURE;
+            }
         }
 
         // Together, so that an interruption never leaves a manager who can't open the console.
@@ -102,12 +123,21 @@ final class InstallEmbeddedSignIn extends Command
 
     private function ensureKeys(): bool
     {
-        if (File::exists(Passport::keyPath('oauth-private.key')) && File::exists(Passport::keyPath('oauth-public.key'))) {
+        $found = array_filter(['oauth-private.key', 'oauth-public.key'], fn (string $key): bool => File::exists(Passport::keyPath($key)));
+        if (count($found) === 2) {
             return true;
         }
         File::ensureDirectoryExists(dirname(Passport::keyPath('oauth-private.key')), 0700);
 
-        return $this->call('passport:keys') === self::SUCCESS;
+        // One without the other is useless: an earlier run stopped between the two.
+        return $this->call('passport:keys', ['--force' => $found !== []]) === self::SUCCESS;
+    }
+
+    /** Whether the console already uses this auth-manager, perhaps at an earlier APP_URL. */
+    private function isOurs(string $client): bool
+    {
+        return Schema::connection((new PassportClient)->getConnectionName())->hasTable((new PassportClient)->getTable())
+            && PassportClient::query()->whereKey($client)->exists();
     }
 
     /**
@@ -175,18 +205,46 @@ final class InstallEmbeddedSignIn extends Command
         $file = $this->laravel->environmentFilePath();
         if (is_file($file) && is_writable($file)) {
             Env::writeVariables($settings, $file, overwrite: true);
+            if (! $this->isRead($settings, $file)) {
+                $this->components->error('.env sets one of these more than once, and the last one counts. Keep only these lines, then run this again:');
+                $this->show($settings);
+
+                return self::FAILURE;
+            }
             $this->components->info('Sign-in is set up, and .env has its settings.');
         } else {
             $this->components->warn('Sign-in is set up, but .env can\'t be changed from here. Put these lines where this app gets its settings:');
-            foreach ($settings as $name => $value) {
-                $this->line("{$name}={$value}");
-            }
+            $this->show($settings);
         }
         if (in_array(config('mail.default'), ['log', 'array'], true)) {
             $this->components->warn('Mail is not set up yet, so sign-in codes reach nobody. They are in the log until you set MAIL_MAILER.');
         }
+        if ($this->laravel->isLocal() && (int) env('PHP_CLI_SERVER_WORKERS') < 2) {
+            $this->components->warn('For "php artisan serve", set PHP_CLI_SERVER_WORKERS=4 in .env. With only one, sign-in waits for itself until it fails.');
+        }
         $this->line('  Open '.config('app.url').' to sign in. Managers add people at '.$settings['OAUTH_PROVIDER_URL'].'.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Whether the app reads these from the file when it starts next.
+     *
+     * @param  array<string, string>  $settings
+     */
+    private function isRead(array $settings, string $file): bool
+    {
+        $read = RepositoryBuilder::createWithNoAdapters()->addAdapter(ArrayAdapter::class)->immutable()->make();
+        Dotenv::create($read, dirname($file), basename($file))->load();
+
+        return array_all($settings, fn (string $value, string $name): bool => $read->get($name) === $value);
+    }
+
+    /** @param array<string, string> $settings */
+    private function show(array $settings): void
+    {
+        foreach ($settings as $name => $value) {
+            $this->line("{$name}={$value}");
+        }
     }
 }
