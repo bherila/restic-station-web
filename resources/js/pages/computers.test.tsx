@@ -15,7 +15,7 @@ const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toIS
 
 const laptop: Computer = {
     id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected',
-    connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), sets: [],
+    connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
 const set = (changes: Partial<Computer['sets'][number]>): Computer['sets'][number] => ({
     id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false,
@@ -45,6 +45,34 @@ test('silence never reads as a good backup', async () => {
     expect(screen.getByText(/Silent. Last contact 8 days ago/).textContent).toContain('may be out of date');
 });
 
+test.each(['connected', 'silent', 'disconnected'] as const)('only a computer that reports gets a check mark: %s', async (state) => {
+    await showComputers({ ...laptop, state, sets: [set({ running: true })] });
+
+    const status = screen.getByText('Documents').nextElementSibling!;
+    expect([status.querySelector('svg') !== null, status.textContent!.includes('Backing up now')]).toEqual(Array(2).fill(state === 'connected'));
+});
+
+test('the page refreshes itself, and a failure replaces what it showed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await showComputers(laptop);
+    answers.mockImplementation(() => json({ data: [{ ...laptop, name: 'renamed' }] }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await screen.findByText('renamed');
+
+    answers.mockImplementation(() => json({}, 500));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await screen.findByRole('alert');
+    expect(screen.queryByText('renamed')).toBeNull();
+});
+
+test('a backup from the future is not a good one', async () => {
+    await showComputers({ ...laptop, sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(-90_000), problem: null } })] });
+
+    const status = screen.getByText('Documents').nextElementSibling!;
+    expect(status.textContent).toMatch(/^Backed up on .*, by a clock that was wrong$/);
+    expect(status.className).toContain('text-red-800');
+});
+
 test.each([
     [set({}), 'Backed up 2 hours ago'],
     [set({ lastBackup: null }), 'No backup yet'],
@@ -56,6 +84,12 @@ test.each([
     await showComputers({ ...laptop, sets: [one] });
 
     expect(screen.getByText('Documents').nextSibling?.textContent).toBe(text);
+});
+
+test('a computer can need attention although its sets are fine', async () => {
+    await showComputers({ ...laptop, needsAttention: true, sets: [set({})] });
+
+    expect(screen.getByText(/Something on this computer needs attention/)).toBeTruthy();
 });
 
 test('text from a computer is only ever text', async () => {
@@ -93,6 +127,8 @@ async function findComputer() {
     render(<MemoryRouter><AddComputer /></MemoryRouter>);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ktrm bqxd' } });
     fireEvent.click(screen.getByRole('button', { name: 'Find computer' }));
+    // Until the answer is here, so the computer that is shown is the one that gets added.
+    expect(screen.getByRole<HTMLInputElement>('textbox').disabled).toBe(true);
 }
 
 test('adding a computer: look, claim, wait for its yes', async () => {

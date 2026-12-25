@@ -7,6 +7,7 @@ use App\Models\ConnectionRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
 
@@ -87,8 +88,22 @@ final class ConnectingTest extends TestCase
     {
         $this->start();
 
-        $this->withToken($this->key)->postJson(self::CONNECTION.'/confirm')->assertUnauthorized();
+        $answer = $this->withToken($this->key)->postJson(self::CONNECTION.'/confirm')->assertConflict();
+        $this->assertDescribed($answer, 'post', self::CONNECTION.'/confirm');
         $this->assertDatabaseCount('computers', 0);
+    }
+
+    public function test_confirming_can_be_repeated_days_later(): void
+    {
+        $this->claim($this->start());
+        $this->withToken($this->key)->postJson(self::CONNECTION.'/confirm')->assertOk();
+        $this->travel(3)->days();
+        $mine = $this->key;
+        $this->key = self::key('b');
+        $this->start(); // which clears old requests
+
+        $this->withToken($mine)->postJson(self::CONNECTION.'/confirm')->assertOk();
+        $this->assertDatabaseCount('computers', 1);
     }
 
     public function test_a_code_works_once_and_for_one_person(): void
@@ -177,7 +192,7 @@ final class ConnectingTest extends TestCase
     {
         foreach (['', 'rsc_short', str_repeat('a', 47), $this->key."\n", $this->key.'a'] as $key) {
             $answer = $this->withHeader('Authorization', 'Bearer '.$key)->postJson(self::CONNECTION, self::COMPUTER);
-            $answer->assertUnauthorized()->assertJsonPath('code', 'not_connected');
+            $answer->assertUnauthorized()->assertJsonPath('code', 'no_key');
             $this->assertDescribed($answer, 'post', self::CONNECTION);
         }
         $this->assertDatabaseCount('connection_requests', 0);
@@ -199,6 +214,18 @@ final class ConnectingTest extends TestCase
         $this->assertDescribed($answer, 'post', '/api/v1/connections/claim');
     }
 
+    public function test_visitors_behind_a_trusted_proxy_have_limits_of_their_own(): void
+    {
+        config(['trustedproxy.proxies' => '127.0.0.1']);
+        for ($i = 0; $i < 12; $i++) {
+            $this->withHeader('X-Forwarded-For', "192.0.2.$i")->withToken(self::key(chr(97 + $i)))->postJson(self::CONNECTION, self::COMPUTER)->assertCreated();
+        }
+        for ($i = 0; $i < 5; $i++) {
+            $last = $this->withHeader('X-Forwarded-For', '192.0.2.1')->withToken($this->key)->postJson(self::CONNECTION, self::COMPUTER);
+        }
+        $last->assertTooManyRequests();
+    }
+
     public function test_old_requests_are_cleared_away(): void
     {
         $this->start();
@@ -211,9 +238,14 @@ final class ConnectingTest extends TestCase
 
     public function test_many_waiting_computers_do_not_fill_the_database(): void
     {
-        for ($i = 0; $i < 500; $i++) {
-            ConnectionRequest::create([...self::COMPUTER, 'key_hash' => hash('sha256', "k$i"), 'code_hash' => hash('sha256', "c$i"), 'expires_at' => now()->addMinute()]);
+        $code = $this->start();
+        foreach (array_chunk(range(1, 5000), 500) as $numbers) {
+            ConnectionRequest::insert(array_map(fn (int $i): array => [
+                ...self::COMPUTER, 'id' => Str::uuid7(), 'key_hash' => hash('sha256', "k$i"), 'code_hash' => hash('sha256', "c$i"), 'expires_at' => now()->addMinute(),
+            ], $numbers));
         }
+        $this->claim($code)->assertOk();
+        $this->key = self::key('b');
 
         $answer = $this->withToken($this->key)->postJson(self::CONNECTION, self::COMPUTER)->assertServiceUnavailable();
         $this->assertDescribed($answer, 'post', self::CONNECTION);

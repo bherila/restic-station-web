@@ -20,6 +20,7 @@ return new class extends Migration
             $table->dateTime('next_contact_by')->nullable();
             // How far the computer's clock was from ours at its last check-in.
             $table->bigInteger('clock_ahead_seconds')->nullable();
+            $table->boolean('needs_attention')->default(false);
             // The backup sets as the computer last described them (docs/computer-api.yaml).
             $table->longText('sets')->nullable();
             $table->dateTime('disconnected_at')->nullable();
@@ -59,7 +60,7 @@ return new class extends Migration
             $table->string('problem', 40)->nullable();
             $table->timestamps();
             $table->unique(['computer_id', 'run_id']);
-            $table->index(['computer_id', 'set_id', 'kind', 'started_at']);
+            $table->index(['computer_id', 'kind', 'set_id', 'id']);
         });
     }
 

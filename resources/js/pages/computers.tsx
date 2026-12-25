@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { api, type Computer } from '../api/client';
 import { explain } from '../problems';
 import { button, card, mainButton } from '../styles';
-import { ago, platformName, problemText } from '../words';
+import { ago, isAhead, platformName, problemText } from '../words';
+
+const refreshEvery = 60_000;
 
 export function Computers() {
     const [computers, setComputers] = useState<Computer[] | null>(null);
@@ -14,12 +16,15 @@ export function Computers() {
 
     useEffect(() => {
         const request = new AbortController();
-        api('get', '/computers', { signal: request.signal }).then(
+        const load = () => api('get', '/computers', { signal: request.signal }).then(
             ({ data }) => { setComputers(data); setProblem(''); },
-            (error: unknown) => { if (!request.signal.aborted) setProblem(explain(error)); },
+            // What was there before goes: a page left open must not show old news as if it were new.
+            (error: unknown) => { if (!request.signal.aborted) { setComputers(null); setProblem(explain(error)); } },
         );
+        void load();
+        const timer = setInterval(() => void load(), refreshEvery);
 
-        return () => request.abort();
+        return () => { clearInterval(timer); request.abort(); };
     }, [attempt]);
 
     return (
@@ -78,11 +83,14 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
             <h2 className="font-semibold break-words">{computer.name}</h2>
             <p className="text-sm text-stone-600">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-red-800' : ''}`}>{contact(computer)}</p>
+            {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
+                <p className="mt-3 font-semibold text-red-800">Something on this computer needs attention. Open Restic Station there to see what.</p>
+            )}
             <ul className="mt-3 flex flex-col gap-2" role="list">
                 {computer.sets.map((set) => (
                     <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
                         <span className="break-words">{set.name}</span>
-                        <SetStatus set={set} />
+                        <SetStatus set={set} current={computer.state === 'connected'} />
                     </li>
                 ))}
             </ul>
@@ -105,9 +113,10 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
     );
 }
 
-function SetStatus({ set }: { set: Computer['sets'][number] }) {
+/** Only a computer that still reports can be doing well now, or be backing up now. */
+function SetStatus({ set, current }: { set: Computer['sets'][number]; current: boolean }) {
     const last = set.lastBackup;
-    const good = last?.status === 'success' && !set.needsAttention;
+    const good = last?.status === 'success' && !set.needsAttention && !isAhead(last.startedAt);
     const why = problemText(last?.problem ?? null);
     let text = 'No backup yet';
     if (last !== null) {
@@ -120,9 +129,9 @@ function SetStatus({ set }: { set: Computer['sets'][number] }) {
     }
 
     return (
-        <span className={`flex items-center gap-2 ${good ? '' : 'font-semibold text-red-800'}`}>
-            <Icon name={good ? 'circle-check' : 'flag'} className="size-4 shrink-0" />
-            {set.running ? 'Backing up now. ' : ''}{text}{last?.status === 'success' && set.needsAttention ? '. Needs attention on the computer.' : ''}
+        <span className={`flex items-center gap-2 ${good ? '' : 'font-semibold text-red-800'} ${good && !current ? 'text-stone-600' : ''}`}>
+            {(current || !good) && <Icon name={good ? 'circle-check' : 'flag'} className="size-4 shrink-0" />}
+            {set.running && current ? 'Backing up now. ' : ''}{text}{last?.status === 'success' && set.needsAttention ? '. Needs attention on the computer.' : ''}
         </span>
     );
 }

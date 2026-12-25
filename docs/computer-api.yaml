@@ -121,6 +121,12 @@ paths:
           $ref: '#/components/responses/Connection'
         '401':
           $ref: '#/components/responses/NotConnected'
+        '409':
+          description: Nobody has typed the code in yet. It still works.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           $ref: '#/components/responses/TooMany'
   /check-ins:
@@ -129,8 +135,11 @@ paths:
       summary: Report how the backups are doing
       description: |
         Everything the console needs to show the computer, and runs it may not know yet. A run is
-        matched by its `id`, so sending one again is fine and corrects what was sent before. After a
-        long time without contact, send the oldest runs first, in several check-ins.
+        matched by its `id`, so sending one again is fine and corrects what was sent before.
+
+        Send runs in the order they ended, oldest first, and in several check-ins if there are many.
+        The last backup that arrived for a set is shown as its last one, whatever its times say,
+        because the computer's clock may have been wrong.
       requestBody:
         required: true
         content:
@@ -189,8 +198,9 @@ components:
                         type: string
     NotConnected:
       description: |
-        The key is wrong, was disconnected, or its code has expired. Only believe it with the code
-        `not_connected`: something else on the way here may also answer 401.
+        `not_connected`: the key was disconnected, was never used, or its code has expired. Stop using
+        it. `no_key`: there was no whole key in the request, so something on the way may have dropped
+        it. Keep the key and try again later, as after any other 401 without `not_connected`.
       content:
         application/json:
           schema:
@@ -201,9 +211,11 @@ components:
                 type: string
               code:
                 type: string
-                enum: [not_connected]
+                enum: [not_connected, no_key]
     Invalid:
-      description: The request isn't as described here. Nothing was stored.
+      description: |
+        The request isn't as described here. Nothing was stored, and sending the same again gives the
+        same answer. Leave out any run that doesn't fit the description before sending.
       content:
         application/json:
           schema:
@@ -223,12 +235,10 @@ components:
           type: string
     Name:
       type: string
-      minLength: 1
-      maxLength: 200
+      description: Cut after 200 Unicode code points. A blank one is shown as "Unnamed".
     Version:
       type: string
-      minLength: 1
-      maxLength: 50
+      description: Cut after 50 Unicode code points
     Platform:
       type: string
       pattern: '^[a-z]{1,30}$'
@@ -242,7 +252,9 @@ components:
     Time:
       type: string
       format: date-time
-      description: In UTC, with whole seconds, such as `2026-01-31T09:30:00Z`
+      description: |
+        In UTC, with whole seconds, such as `2026-01-31T09:30:00Z`. A run with a time before 1970 is
+        stored as 1970.
       pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'
     Count:
       type: integer
@@ -250,7 +262,7 @@ components:
       nullable: true
     CheckIn:
       type: object
-      required: [sentAt, nextContactInSeconds, name, platform, version, sets, runs]
+      required: [sentAt, nextContactInSeconds, name, platform, version, needsAttention, sets, runs]
       properties:
         sentAt:
           $ref: '#/components/schemas/Time'
@@ -268,9 +280,16 @@ components:
           $ref: '#/components/schemas/Platform'
         version:
           $ref: '#/components/schemas/Version'
+        needsAttention:
+          type: boolean
+          description: |
+            Something on the computer needs attention: one of its sets, or what they all depend on,
+            such as its scheduler.
         sets:
           type: array
+          nullable: true
           maxItems: 200
+          description: Null when the computer can't read them. The console then keeps what it has.
           items:
             $ref: '#/components/schemas/Set'
         runs:
@@ -379,5 +398,5 @@ components:
           pattern: '^[a-z][a-zA-Z_]{0,29}$'
           description: |
             Why it didn't go well: `storage_full`, `destination_offline`, `password_missing`,
-            `password_wrong`, `repository_locked`, `repository_missing`, `files_unreadable`,
-            `interrupted` or `other`. Never the error text, which can hold file names and addresses.
+            `password_unreadable`, `password_wrong`, `repository_locked`, `repository_missing`,
+            `files_unreadable`, `interrupted` or `other`. Never the error text, which can hold file names and addresses.

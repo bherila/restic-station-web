@@ -68,7 +68,7 @@ function EnterCode({ code, setCode, problem, busy, find }: {
                 <label className="flex grow basis-64 flex-col gap-1 font-medium">
                     Code from the computer
                     <input className="min-h-11 rounded-lg border border-stone-400 px-3 font-mono uppercase" value={code} onChange={(event) => setCode(event.target.value)}
-                        required maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="KTRM-BQXD" />
+                        disabled={busy} required maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="KTRM-BQXD" />
                 </label>
                 <button type="submit" className={button} disabled={busy}>Find computer</button>
             </form>

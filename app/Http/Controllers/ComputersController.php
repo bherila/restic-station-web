@@ -25,6 +25,7 @@ final class ComputersController
             'state' => $computer->state(),
             'connectedAt' => $computer->created_at->toIso8601ZuluString(),
             'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
+            'needsAttention' => (bool) $computer->needs_attention,
             'sets' => array_map(fn (array $set): array => [
                 'id' => $set['id'],
                 'name' => $set['name'],
@@ -43,19 +44,18 @@ final class ComputersController
     }
 
     /**
+     * The last one that arrived. A computer sends them in the order they ended, so a clock that was
+     * once years ahead can't hide every failure after it.
+     *
      * @param  Collection<int, Computer>  $computers
      * @return array<string, array<string, mixed>> by computer id and set id
      */
     private function lastBackups(Collection $computers): array
     {
-        $newest = Run::selectRaw('computer_id, set_id, max(started_at) as newest')
-            ->whereIn('computer_id', $computers->modelKeys())->where('kind', 'backup')
+        $last = Run::selectRaw('max(id)')->whereIn('computer_id', $computers->modelKeys())->where('kind', 'backup')
             ->groupBy('computer_id', 'set_id');
 
-        return Run::select('runs.*')->where('kind', 'backup')
-            ->joinSub($newest, 'newest', fn ($join) => $join->on('runs.computer_id', 'newest.computer_id')
-                ->on('runs.set_id', 'newest.set_id')->on('runs.started_at', 'newest.newest'))
-            ->orderBy('runs.id')->get()
+        return Run::whereIn('id', $last)->get()
             ->mapWithKeys(fn (Run $run): array => [$run->computer_id.' '.$run->set_id => [
                 'status' => $run->status,
                 'startedAt' => $run->started_at->toIso8601ZuluString(),

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Computer;
 
 use App\Computers\Connections;
+use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -17,11 +18,15 @@ final readonly class ConnectionController
     public function start(Request $request): JsonResponse
     {
         $computer = $request->validate([
-            'name' => ['required', 'string', 'max:200'],
+            'name' => ['present', 'nullable', 'string'],
             'platform' => ['required', 'string', 'regex:/^[a-z]{1,30}$/D'],
-            'version' => ['required', 'string', 'max:50'],
+            'version' => ['present', 'nullable', 'string'],
         ]);
-        [$code, $connection] = $this->connections->start($request->attributes->get('key'), $computer);
+        [$code, $connection] = $this->connections->start($request->attributes->get('key'), [
+            'name' => Text::name($computer['name']),
+            'platform' => $computer['platform'],
+            'version' => Text::name($computer['version'], 50),
+        ]);
 
         return response()->json(['data' => [
             'code' => $code,

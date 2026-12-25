@@ -29,6 +29,7 @@ class Computer extends Model
             'last_seen_at' => 'immutable_datetime',
             'next_contact_by' => 'immutable_datetime',
             'disconnected_at' => 'immutable_datetime',
+            'needs_attention' => 'boolean',
             'sets' => 'array',
         ];
     }

@@ -165,6 +165,8 @@ export interface components {
             connectedAt: string;
             /** Format: date-time */
             lastSeenAt: string | null;
+            /** @description What the computer itself said at its last check-in. It can be true when every set is fine. */
+            needsAttention: boolean;
             sets: {
                 /** Format: uuid */
                 id: string;

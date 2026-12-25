@@ -13,7 +13,8 @@ final class ComputerKey
     public function handle(Request $request, Closure $next, string $needed = 'key'): Response
     {
         $key = (string) $request->bearerToken();
-        abort_if(preg_match('/^rsc_[A-Za-z0-9_-]{43}$/D', $key) !== 1, self::notConnected());
+        // Not "not_connected", which makes a computer give up its key: a proxy may have dropped it.
+        abort_if(preg_match('/^rsc_[A-Za-z0-9_-]{43}$/D', $key) !== 1, self::refuse('No usable key in the Authorization header.', 'no_key'));
         $request->attributes->set('key', $key);
 
         if ($needed === 'connected') {
@@ -25,9 +26,14 @@ final class ComputerKey
         return $next($request);
     }
 
-    /** The code tells a computer apart from any other 401 on the way here, such as a proxy's. */
+    /** Only for a whole key that opens nothing. The computer then stops reporting for good. */
     public static function notConnected(): Response
     {
-        return response()->json(['message' => 'This computer is not connected.', 'code' => 'not_connected'], 401);
+        return self::refuse('This computer is not connected.', 'not_connected');
+    }
+
+    private static function refuse(string $message, string $code): Response
+    {
+        return response()->json(['message' => $message, 'code' => $code], 401);
     }
 }

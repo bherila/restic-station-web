@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
  * and no session: a computer sends its own key with every request.
  */
 Route::middleware('computer')->group(function (): void {
-    Route::post('/connection', [ConnectionController::class, 'start'])->middleware('throttle:10,1,connection-start');
+    Route::post('/connection', [ConnectionController::class, 'start'])->middleware('throttle:5,1,connection-start');
     Route::get('/connection', [ConnectionController::class, 'show']);
     Route::post('/connection/confirm', [ConnectionController::class, 'confirm']);
     Route::delete('/connection', [ConnectionController::class, 'destroy']);

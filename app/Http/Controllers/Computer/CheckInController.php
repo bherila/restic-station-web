@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Computer;
 
+use App\Computers\Text;
+use App\Http\Middleware\ComputerKey;
 use App\Models\Computer;
 use App\Models\Run;
 use Carbon\CarbonImmutable;
@@ -27,19 +29,25 @@ final class CheckInController
     public function __invoke(Request $request): Response
     {
         abort_if(strlen($request->getContent()) > self::MOST_BYTES, 413, 'This check-in is too large.');
+        // Counted before the rules for each entry run, which take long for thousands of them.
+        $request->validate(['sets' => ['nullable', 'array', 'list', 'max:200'], 'runs' => ['array', 'list', 'max:200']]);
+        $request->validate(['sets.*.destinations' => ['array', 'list', 'max:50']]);
+
         $word = ['required', 'string', self::WORD];
-        $time = ['date_format:Y-m-d\TH:i:s\Z', 'after:1970-01-01', 'before:9999-01-01'];
+        $time = ['date_format:Y-m-d\TH:i:s\Z'];
+        $text = ['present', 'nullable', 'string'];
         $count = ['nullable', 'integer', 'min:0'];
         $report = $request->validate([
             'sentAt' => ['required', ...$time],
             'nextContactInSeconds' => ['present', 'nullable', 'integer', 'min:60', 'max:31536000'],
-            'name' => ['required', 'string', 'max:200'],
+            'name' => $text,
             'platform' => $word,
-            'version' => ['required', 'string', 'max:50'],
+            'version' => $text,
 
-            'sets' => ['present', 'array', 'list', 'max:200'],
+            'needsAttention' => ['required', 'boolean:strict'],
+            'sets' => ['present', 'nullable', 'array'],
             'sets.*.id' => ['required', 'uuid'],
-            'sets.*.name' => ['required', 'string', 'max:200'],
+            'sets.*.name' => $text,
             'sets.*.schedule' => ['required', 'array'],
             'sets.*.schedule.kind' => $word,
             'sets.*.schedule.minutes' => $count,
@@ -49,13 +57,13 @@ final class CheckInController
             'sets.*.needsAttention' => ['required', 'boolean:strict'],
             'sets.*.running' => ['required', 'boolean:strict'],
             'sets.*.nextDue' => ['nullable', ...$time],
-            'sets.*.destinations' => ['present', 'array', 'list', 'max:50'],
+            'sets.*.destinations' => ['present', 'array'],
             'sets.*.destinations.*.id' => ['required', 'uuid'],
-            'sets.*.destinations.*.label' => ['required', 'string', 'max:200'],
+            'sets.*.destinations.*.label' => $text,
             'sets.*.destinations.*.primary' => ['required', 'boolean:strict'],
             'sets.*.destinations.*.reachable' => ['nullable', 'boolean:strict'],
 
-            'runs' => ['present', 'array', 'list', 'max:200'],
+            'runs' => ['present', 'array'],
             'runs.*.id' => ['required', 'string', self::RUN_ID],
             'runs.*.groupId' => ['required', 'string', self::RUN_ID],
             'runs.*.kind' => $word,
@@ -71,30 +79,53 @@ final class CheckInController
             'runs.*.problem' => ['nullable', 'string', self::WORD],
         ]);
 
-        /** @var Computer $computer */
-        $computer = $request->attributes->get('computer');
         $wait = $report['nextContactInSeconds'];
+        $sets = $report['sets'] === null ? null : array_map(self::named(...), $report['sets']);
 
-        DB::transaction(function () use ($computer, $report, $wait): void {
-            Run::upsert(
-                array_map(fn (array $run): array => $this->row($computer, $run), $report['runs']),
-                ['computer_id', 'run_id'],
-                ['kind', 'status', 'started_at', 'ended_at', 'files_new', 'files_changed', 'bytes_added', 'problem', 'updated_at'],
-            );
-            // Only while still connected: it may have been disconnected since this request began.
-            Computer::whereKey($computer->id)->whereNull('disconnected_at')->update([
-                'name' => $report['name'],
+        DB::transaction(function () use ($request, $report, $wait, $sets): void {
+            // Locked first, so that two check-ins wait for each other, and nothing is stored for a
+            // computer that was disconnected since this request began.
+            $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
+            abort_if($computer?->key_hash === null, ComputerKey::notConnected());
+
+            $computer->update([
+                'name' => Text::name($report['name']),
                 'platform' => $report['platform'],
-                'version' => $report['version'],
+                'version' => Text::name($report['version'], 50),
                 'last_seen_at' => now(),
                 // Counted on our clock. The computer's may be wrong.
                 'next_contact_by' => $wait === null ? null : now()->addSeconds($wait),
                 'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
-                'sets' => json_encode($report['sets'], JSON_THROW_ON_ERROR),
+                'needs_attention' => $report['needsAttention'],
+                ...($sets === null ? [] : ['sets' => $sets]),
             ]);
+            Run::upsert(
+                array_map(fn (array $run): array => $this->row($computer, $run), $report['runs']),
+                ['computer_id', 'run_id'],
+                ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
+                    'files_changed', 'bytes_added', 'problem', 'updated_at'],
+            );
         });
 
         return response()->noContent();
+    }
+
+    /**
+     * @param  array<string, mixed>  $set
+     * @return array<string, mixed>
+     */
+    private static function named(array $set): array
+    {
+        return [...$set, 'name' => Text::name($set['name']), 'destinations' => array_map(
+            fn (array $destination): array => [...$destination, 'label' => Text::name($destination['label'])],
+            $set['destinations'],
+        )];
+    }
+
+    /** Years before 1970 come from a wrong clock, and not every database can store them. */
+    private static function time(string $time): string
+    {
+        return CarbonImmutable::parse($time)->max('1970-01-01T00:00:00Z')->toDateTimeString();
     }
 
     /**
@@ -112,8 +143,8 @@ final class CheckInController
             'destination_id' => strtolower($run['destinationId']),
             'status' => $run['status'],
             'trigger' => $run['trigger'],
-            'started_at' => CarbonImmutable::parse($run['startedAt'])->toDateTimeString(),
-            'ended_at' => isset($run['endedAt']) ? CarbonImmutable::parse($run['endedAt'])->toDateTimeString() : null,
+            'started_at' => self::time($run['startedAt']),
+            'ended_at' => isset($run['endedAt']) ? self::time($run['endedAt']) : null,
             'files_new' => $run['filesNew'] ?? null,
             'files_changed' => $run['filesChanged'] ?? null,
             'bytes_added' => $run['bytesAdded'] ?? null,

@@ -48,6 +48,7 @@ final class CheckInTest extends TestCase
             'state' => 'connected',
             'connectedAt' => '2026-03-01T12:00:00Z',
             'lastSeenAt' => '2026-03-01T12:00:00Z',
+            'needsAttention' => false,
             'sets' => [[
                 'id' => self::SET,
                 'name' => 'Documents',
@@ -77,17 +78,59 @@ final class CheckInTest extends TestCase
         $this->assertSame('failed', $other->runs()->sole()->status);
     }
 
-    public function test_the_newest_backup_counts_whatever_order_runs_arrive_in(): void
+    public function test_the_last_backup_is_the_last_that_arrived(): void
     {
+        // The clock was once ten years ahead. That must not hide every failure after it.
+        $this->checkIn(['runs' => [self::backup(['id' => 'ahead', 'startedAt' => '2036-03-01T10:00:00Z'])]]);
         $this->checkIn(['runs' => [
-            self::backup(['id' => 'new', 'status' => 'failed', 'problem' => 'storage_full', 'startedAt' => '2026-03-01T10:00:00Z']),
-            self::backup(['id' => 'old', 'startedAt' => '2026-02-01T10:00:00Z']),
+            self::backup(['id' => 'later', 'status' => 'failed', 'problem' => 'storage_full', 'startedAt' => '2026-03-01T10:00:00Z']),
             self::backup(['id' => 'copy', 'kind' => 'copy', 'startedAt' => '2026-03-01T11:00:00Z']),
         ]]);
+        $this->checkIn(['runs' => [self::backup(['id' => 'ahead', 'startedAt' => '2036-03-01T10:00:00Z'])]]);
 
         $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.sets.0.lastBackup', [
             'status' => 'failed', 'startedAt' => '2026-03-01T10:00:00Z', 'problem' => 'storage_full',
         ]);
+    }
+
+    /** One odd entry must not stop everything else the computer has to say. */
+    public function test_odd_names_and_old_dates_are_stored_and_not_refused(): void
+    {
+        $report = self::report(['name' => ' ', 'version' => '']);
+        $report['sets'][0]['name'] = str_repeat('👨‍👩‍👧', 100);
+        $report['sets'][0]['destinations'][0]['label'] = "\u{200b}";
+        $report['runs'] = [self::backup(['startedAt' => '0001-01-01T00:00:00Z', 'endedAt' => '1969-01-01T00:00:00Z'])];
+        $this->withToken(self::KEY)->postJson(self::CHECK_INS, $report)->assertNoContent();
+
+        $this->computer->refresh();
+        $this->assertSame(['Unnamed', 'Unnamed'], [$this->computer->name, $this->computer->version]);
+        $this->assertSame(200, mb_strlen($this->computer->sets[0]['name']));
+        $this->assertSame('Unnamed', $this->computer->sets[0]['destinations'][0]['label']);
+        $this->assertSame('1970-01-01 00:00:00', Run::sole()->started_at->toDateTimeString());
+    }
+
+    public function test_thousands_of_entries_are_refused_at_once(): void
+    {
+        $report = self::report();
+        $destinations = [...$report['sets'][0], 'destinations' => array_fill(0, 20_000, [])];
+        foreach ([['runs' => array_fill(0, 20_000, [])], ['sets' => array_fill(0, 20_000, [])], ['sets' => [$destinations]]] as $changes) {
+            $start = microtime(true);
+            $this->checkIn($changes)->assertUnprocessable();
+            $this->assertLessThan(1, microtime(true) - $start);
+        }
+    }
+
+    public function test_a_check_in_that_began_before_a_disconnect_stores_nothing(): void
+    {
+        // Between the key check and the first write.
+        DB::listen(function ($query): void {
+            if (str_contains($query->sql, 'from "users"') || str_contains($query->sql, 'from `users`')) {
+                DB::table('computers')->update(['key_hash' => null, 'disconnected_at' => now()]);
+            }
+        });
+
+        $this->checkIn()->assertUnauthorized()->assertJsonPath('code', 'not_connected');
+        $this->assertDatabaseCount('runs', 0);
     }
 
     /** File names and error text must not end up here, even from a computer that sends them by mistake. */
@@ -127,6 +170,16 @@ final class CheckInTest extends TestCase
         $this->checkIn(['sets' => [], 'runs' => [], 'nextContactInSeconds' => null])->assertNoContent();
 
         $this->assertSame('connected', $this->computer->refresh()->state());
+    }
+
+    public function test_a_computer_that_cannot_read_its_sets_keeps_them_here(): void
+    {
+        $this->checkIn();
+        $this->checkIn(['sets' => null, 'needsAttention' => true])->assertNoContent();
+        $this->assertRequestDescribed('post', self::CHECK_INS);
+
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.needsAttention', true)
+            ->assertJsonPath('data.0.sets.0.name', 'Documents');
     }
 
     public function test_a_wrong_clock_does_not_change_when_we_expect_the_next_check_in(): void
@@ -223,6 +276,7 @@ final class CheckInTest extends TestCase
             'name' => 'sams-laptop',
             'platform' => 'linux',
             'version' => '0.1.7',
+            'needsAttention' => false,
             'sets' => [[
                 'id' => self::SET,
                 'name' => 'Documents',

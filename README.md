@@ -61,7 +61,8 @@ Each person sees only the computers they connected. Disconnecting one ends its a
 keeps what it already reported.
 
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
-reverse proxy, let it pass the `Authorization` header on.
+reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
+Otherwise all computers and people share one limit on how often they may try things.
 
 ## Check your changes
 

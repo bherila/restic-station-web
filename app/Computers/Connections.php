@@ -26,7 +26,7 @@ final class Connections
 
     private const int CODE_LENGTH = 8;
 
-    private const int MOST_WAITING = 500;
+    private const int MOST_WAITING = 5000;
 
     /**
      * @param  array{name: string, platform: string, version: string}  $computer
@@ -35,7 +35,8 @@ final class Connections
     public function start(string $key, array $computer): array
     {
         ConnectionRequest::where('expires_at', '<', now()->subDay())->delete();
-        abort_if(ConnectionRequest::where('expires_at', '>', now())->count() >= self::MOST_WAITING, 503, 'Too many computers are waiting. Try again in 15 minutes.');
+        $others = ConnectionRequest::where('expires_at', '>', now())->where('key_hash', '!=', self::hash($key));
+        abort_if($others->count() >= self::MOST_WAITING, 503, 'Too many computers are waiting. Try again in 15 minutes.');
         abort_if(Computer::where('key_hash', self::hash($key))->exists(), 409, 'This key is already in use.');
 
         $code = '';
@@ -88,17 +89,17 @@ final class Connections
             ->whereNull('computer_id')->where('expires_at', '>', now())->first();
     }
 
-    /** The computer said yes. Asking twice gives the same computer. Null when there is nothing to agree to. */
+    /** The computer said yes. Asking again gives the same computer, however much later. */
     public function confirm(string $key): ?Computer
     {
         return DB::transaction(function () use ($key): ?Computer {
+            // Locked first here and in end(), so the two can't both succeed.
             $request = ConnectionRequest::where('key_hash', self::hash($key))->lockForUpdate()->first();
-            if ($request?->computer_id !== null) {
-                return $this->computer($key);
+            $computer = $this->computer($key);
+            if ($computer !== null || $request === null || $request->computer_id !== null || $request->expires_at->isPast()) {
+                return $computer;
             }
-            if ($request === null || $request->user_id === null || $request->expires_at->isPast()) {
-                return null;
-            }
+            abort_if($request->user_id === null, 409, 'Nobody has typed the code in yet.');
 
             $computer = Computer::create([
                 'user_id' => $request->user_id,
@@ -114,10 +115,11 @@ final class Connections
     /** The computer disconnects itself, or says no while it is still being connected. */
     public function end(string $key): void
     {
-        $this->computer($key)?->disconnect();
-
-        // A finished request goes too, so the key can't be confirmed again.
-        ConnectionRequest::where('key_hash', self::hash($key))->delete();
+        DB::transaction(function () use ($key): void {
+            ConnectionRequest::where('key_hash', self::hash($key))->delete();
+            // Reads what a confirm that just finished wrote, which a plain read would miss on MariaDB.
+            Computer::where('key_hash', self::hash($key))->lockForUpdate()->first()?->disconnect();
+        });
     }
 
     public function computer(string $key): ?Computer
