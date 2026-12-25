@@ -1,0 +1,103 @@
+openapi: 3.0.3
+info:
+  title: Restic Station web API
+  version: '1'
+  description: |
+    What the React screens use. It works with the browser session, so a request that changes
+    something also sends the value of the `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header.
+
+    The API for computers will have its own path and its own keys. It isn't here yet: see
+    https://github.com/bherila/restic-station/issues/246.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: The person who is signed in
+      responses:
+        '200':
+          description: The signed-in person
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Person'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '503':
+          $ref: '#/components/responses/SignInUnavailable'
+  /sign-out:
+    post:
+      operationId: signOut
+      summary: End the session here and at the identity provider
+      description: Also works when the session has already ended.
+      security: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: false
+          description: The decoded value of the `XSRF-TOKEN` cookie. Required from a browser.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The session here has ended. Send the browser to `redirect` to end the other one.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [redirect]
+                    properties:
+                      redirect:
+                        type: string
+                        format: uri
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: The browser session cookie. Its real name depends on the installation.
+  responses:
+    SignedOut:
+      description: Nobody is signed in
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    SignInUnavailable:
+      description: The identity provider can't confirm the session right now. Try again later.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Person:
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

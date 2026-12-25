@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/instrument-sans';
+@import 'bwh-ui/ui.css';
+@import 'bwh-ui/tailwind.css';
+
+@source '../views';
+
+@theme {
+    --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}

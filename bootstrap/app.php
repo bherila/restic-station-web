@@ -1,0 +1,30 @@
+<?php
+
+use App\Http\Middleware\SecurityHeaders;
+use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        // In the `web` group because the API uses the browser session, CSRF protection included.
+        web: [__DIR__.'/../routes/web.php'],
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+        then: fn () => Route::middleware('web')->prefix('api/v1')->group(base_path('routes/api.php')),
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(SecurityHeaders::class);
+        // Does nothing until BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED is on.
+        $middleware->web(append: [RequireActiveProviderSession::class]);
+        $middleware->redirectGuestsTo(fn () => route('sign-in'));
+        $middleware->redirectUsersTo('/');
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+        );
+    })->create();

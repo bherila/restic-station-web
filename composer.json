@@ -1,0 +1,73 @@
+{
+    "$schema": "https://getcomposer.org/schema.json",
+    "name": "bherila/restic-station-web",
+    "type": "project",
+    "description": "Web console for Restic Station: see and look after backups on several computers.",
+    "require": {
+        "php": "^8.5",
+        "bherila/auth-laravel": "^0.35.2",
+        "laravel/framework": "^13.17"
+    },
+    "require-dev": {
+        "fakerphp/faker": "^1.23",
+        "laravel/pail": "^1.2.5",
+        "laravel/pint": "^1.27",
+        "laravel/tinker": "^3.0",
+        "mockery/mockery": "^1.6",
+        "nunomaduro/collision": "^8.6",
+        "osteel/openapi-httpfoundation-testing": "^0.15",
+        "phpunit/phpunit": "^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/",
+            "Database\\Factories\\": "database/factories/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "setup": [
+            "composer install",
+            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
+            "@php artisan key:generate",
+            "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
+            "@php artisan migrate --force",
+            "pnpm install",
+            "pnpm run build"
+        ],
+        "test": [
+            "@php artisan config:clear --ansi @no_additional_args",
+            "@php artisan test"
+        ],
+        "lint": "pint --parallel",
+        "lint:check": "pint --parallel --test",
+        "check": [
+            "Composer\\Config::disableProcessTimeout",
+            "@composer audit --locked --no-interaction",
+            "@lint:check",
+            "pnpm run api:check",
+            "pnpm run type-check",
+            "pnpm run test",
+            "pnpm run scan-sensitive",
+            "@test"
+        ],
+        "post-autoload-dump": [
+            "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+            "@php artisan package:discover --ansi"
+        ],
+        "pre-package-uninstall": [
+            "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
+        ]
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
