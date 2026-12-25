@@ -1,15 +1,128 @@
-import { PageHeader } from 'bwh-ui';
+import { Icon, PageHeader } from 'bwh-ui';
+import { useEffect, useState } from 'react';
 
-/** Empty until computers can connect: https://github.com/bherila/restic-station/issues/246 */
+import { api, type Computer } from '../api/client';
+import { explain } from '../problems';
+import { button, card, mainButton } from '../styles';
+import { ago, platformName, problemText } from '../words';
+
 export function Computers() {
+    const [computers, setComputers] = useState<Computer[] | null>(null);
+    const [problem, setProblem] = useState('');
+    const [attempt, setAttempt] = useState(0);
+    const reload = () => setAttempt((count) => count + 1);
+
+    useEffect(() => {
+        const request = new AbortController();
+        api('get', '/computers', { signal: request.signal }).then(
+            ({ data }) => { setComputers(data); setProblem(''); },
+            (error: unknown) => { if (!request.signal.aborted) setProblem(explain(error)); },
+        );
+
+        return () => request.abort();
+    }, [attempt]);
+
     return (
         <>
             <title>Computers · Restic Station</title>
-            <PageHeader title="Computers" />
-            <div className="mt-6 rounded-xl border border-stone-200 bg-white p-6">
-                <h2 className="font-semibold">No computers yet</h2>
-                <p className="mt-2 text-stone-700">Connecting a computer isn’t possible in this version.</p>
-            </div>
+            <PageHeader title="Computers" actions={<a className={mainButton} href="/computers/add">Add a computer</a>} />
+            {problem && (
+                <div role="alert" className="mt-6 flex flex-wrap items-center gap-4">
+                    <p>{problem}</p>
+                    <button type="button" className={button} onClick={reload}>Try again</button>
+                </div>
+            )}
+            {!problem && computers === null && <p role="status" className="mt-6">Loading…</p>}
+            {computers?.length === 0 && (
+                <div className={`mt-6 ${card}`}>
+                    <h2 className="font-semibold">No computers yet</h2>
+                    <p className="mt-2 text-stone-700">Add the first one to see here whether its backups run.</p>
+                </div>
+            )}
+            {computers !== null && computers.length > 0 && (
+                <ul className="mt-6 flex flex-col gap-4" role="list">
+                    {computers.map((computer) => <ComputerCard key={computer.id} computer={computer} changed={reload} />)}
+                </ul>
+            )}
         </>
+    );
+}
+
+function contact({ state, lastSeenAt, connectedAt }: Computer): string {
+    const seen = lastSeenAt === null ? '' : ago(lastSeenAt);
+
+    return {
+        new: `Connected ${ago(connectedAt)}, no report yet`,
+        connected: `Last contact ${seen}`,
+        silent: `Silent. Last contact ${seen}, so what it says below may be out of date.`,
+        disconnected: 'Disconnected. It no longer reports here.',
+    }[state];
+}
+
+function ComputerCard({ computer, changed }: { computer: Computer; changed: () => void }) {
+    const [asking, setAsking] = useState(false);
+    const [problem, setProblem] = useState('');
+
+    async function disconnect() {
+        try {
+            await api('delete', '/computers/{id}', { path: { id: computer.id } });
+            setAsking(false);
+            changed();
+        } catch (error) {
+            setProblem(explain(error));
+        }
+    }
+
+    return (
+        <li className={card}>
+            <h2 className="font-semibold break-words">{computer.name}</h2>
+            <p className="text-sm text-stone-600">{platformName(computer.platform)} · Restic Station {computer.version}</p>
+            <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-red-800' : ''}`}>{contact(computer)}</p>
+            <ul className="mt-3 flex flex-col gap-2" role="list">
+                {computer.sets.map((set) => (
+                    <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
+                        <span className="break-words">{set.name}</span>
+                        <SetStatus set={set} />
+                    </li>
+                ))}
+            </ul>
+            {computer.state !== 'disconnected' && (asking ? (
+                <div className="mt-4 border-t border-stone-200 pt-4">
+                    <p>Disconnect {computer.name}? It keeps backing up, but stops reporting here. What it already reported stays.</p>
+                    {problem && <p role="alert" className="mt-2 text-red-800">{problem}</p>}
+                    <div className="mt-3 flex flex-wrap gap-3">
+                        <button type="button" className={button} onClick={() => void disconnect()}>Disconnect</button>
+                        <button type="button" className={button} onClick={() => setAsking(false)}>Keep it</button>
+                    </div>
+                </div>
+            ) : (
+                <button type="button" className="mt-3 min-h-11 cursor-pointer text-sm underline underline-offset-4" onClick={() => setAsking(true)}
+                    aria-label={`Disconnect ${computer.name}`}>
+                    Disconnect
+                </button>
+            ))}
+        </li>
+    );
+}
+
+function SetStatus({ set }: { set: Computer['sets'][number] }) {
+    const last = set.lastBackup;
+    const good = last?.status === 'success' && !set.needsAttention;
+    const why = problemText(last?.problem ?? null);
+    let text = 'No backup yet';
+    if (last !== null) {
+        const when = ago(last.startedAt);
+        text = last.status === 'success' ? `Backed up ${when}`
+            : last.status === 'warning' ? `Backed up with a warning ${when}`
+                : last.status === 'failed' ? `Failed ${when}`
+                    : `Didn’t finish ${when}`;
+        text += why && last.status !== 'success' ? `: ${why}` : '';
+    }
+
+    return (
+        <span className={`flex items-center gap-2 ${good ? '' : 'font-semibold text-red-800'}`}>
+            <Icon name={good ? 'circle-check' : 'flag'} className="size-4 shrink-0" />
+            {set.running ? 'Backing up now. ' : ''}{text}{last?.status === 'success' && set.needsAttention ? '. Needs attention on the computer.' : ''}
+        </span>
     );
 }

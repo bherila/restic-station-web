@@ -13,6 +13,8 @@ part you are changing.
 - The React screens get their data only from the JSON API. Blade never puts data in the page for them.
 - `docs/openapi.yaml` describes that API. Change it first, then run `pnpm run api:types`. Tests check
   real answers against it, and that it lists exactly the routes that exist.
+- `docs/computer-api.yaml` describes the API that computers use. They update late or never, so
+  version 1 only gets optional fields and new words.
 - Permissions and checks live behind the API. A Blade page calls the same code, never its own copy.
 - Use ordinary SQL that works on SQLite and MariaDB. CI runs the tests on both.
 - Test the API through HTTP.

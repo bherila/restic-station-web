@@ -1,0 +1,383 @@
+openapi: 3.0.3
+info:
+  title: Restic Station API for computers
+  version: '1'
+  description: |
+    How Restic Station on a computer connects to this console and reports its status. The computer
+    always makes the connection. The console never contacts a computer.
+
+    **The key.** The computer makes its own: `rsc_` and 32 random bytes in URL-safe base64 without
+    padding. It sends it with every request, over HTTPS only. The console keeps only a SHA-256 of it
+    and never sends it back, so every request here can be repeated when an answer got lost.
+
+    **Connecting** takes a yes from both sides:
+
+    1. The computer starts (`POST /connection`) and shows the code.
+    2. A signed-in person types the code in on the web.
+    3. The computer sees who that was (`GET /connection` answers `claimed`), shows it, and after a yes
+       there it confirms (`POST /connection/confirm`). Only then can it check in, so nobody can
+       collect a computer's data by guessing codes.
+
+    **What is never sent:** file and folder names, repository addresses, passwords, and log or error
+    text. A failure is only a category. The console keeps the fields listed here and drops any other.
+
+    **Changes to version 1** only add optional fields and new words. Both sides must accept words they
+    don't know in `kind`, `status`, `trigger`, `platform` and `problem`.
+
+    Any answer that isn't described here means that the console isn't working right now. Try again at
+    the next check-in.
+servers:
+  - url: /api/computer/v1
+security:
+  - key: []
+paths:
+  /connection:
+    post:
+      operationId: startConnection
+      summary: Ask for a code
+      description: Asking again with the same key replaces the code, until someone has used it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, platform, version]
+              properties:
+                name:
+                  $ref: '#/components/schemas/Name'
+                platform:
+                  $ref: '#/components/schemas/Platform'
+                version:
+                  $ref: '#/components/schemas/Version'
+      responses:
+        '201':
+          description: Show the code and the address to the person at the computer
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [code, enterAt, expiresAt]
+                    properties:
+                      code:
+                        type: string
+                        pattern: '^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$'
+                      enterAt:
+                        type: string
+                        format: uri
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '409':
+          description: This key is already in use. Make a new one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '503':
+          description: Too many computers are waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      operationId: getConnection
+      summary: How far connecting has got, and who this computer reports to
+      responses:
+        '200':
+          $ref: '#/components/responses/Connection'
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '429':
+          $ref: '#/components/responses/TooMany'
+    delete:
+      operationId: endConnection
+      summary: Disconnect, or say no to the person who used the code
+      responses:
+        '204':
+          description: The key no longer works. Also the answer for a key that was already gone.
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /connection/confirm:
+    post:
+      operationId: confirmConnection
+      summary: The person at the computer agreed
+      responses:
+        '200':
+          $ref: '#/components/responses/Connection'
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /check-ins:
+    post:
+      operationId: checkIn
+      summary: Report how the backups are doing
+      description: |
+        Everything the console needs to show the computer, and runs it may not know yet. A run is
+        matched by its `id`, so sending one again is fine and corrects what was sent before. After a
+        long time without contact, send the oldest runs first, in several check-ins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckIn'
+      responses:
+        '204':
+          description: Everything in it is stored
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '413':
+          description: Larger than 1 MB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+components:
+  securitySchemes:
+    key:
+      type: http
+      scheme: bearer
+      description: The key the computer made
+  responses:
+    Connection:
+      description: The state of this computer's connection
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data:
+                type: object
+                additionalProperties: false
+                required: [status, owner]
+                properties:
+                  status:
+                    type: string
+                    enum: [waiting, claimed, connected]
+                  owner:
+                    type: object
+                    nullable: true
+                    description: Null while waiting
+                    additionalProperties: false
+                    required: [name, email]
+                    properties:
+                      name:
+                        type: string
+                      email:
+                        type: string
+    NotConnected:
+      description: |
+        The key is wrong, was disconnected, or its code has expired. Only believe it with the code
+        `not_connected`: something else on the way here may also answer 401.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, code]
+            properties:
+              message:
+                type: string
+              code:
+                type: string
+                enum: [not_connected]
+    Invalid:
+      description: The request isn't as described here. Nothing was stored.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooMany:
+      description: Too many requests. Wait for the time in `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 200
+    Version:
+      type: string
+      minLength: 1
+      maxLength: 50
+    Platform:
+      type: string
+      pattern: '^[a-z]{1,30}$'
+      description: '`macos` or `linux`'
+    Word:
+      type: string
+      pattern: '^[a-z][a-zA-Z_]{0,29}$'
+    RunId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,100}$'
+    Time:
+      type: string
+      format: date-time
+      description: In UTC, with whole seconds, such as `2026-01-31T09:30:00Z`
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'
+    Count:
+      type: integer
+      minimum: 0
+      nullable: true
+    CheckIn:
+      type: object
+      required: [sentAt, nextContactInSeconds, name, platform, version, sets, runs]
+      properties:
+        sentAt:
+          $ref: '#/components/schemas/Time'
+        nextContactInSeconds:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+          nullable: true
+          description: |
+            When to expect the next check-in, if the computer is awake. A length of time, because its
+            clock may be wrong. Null when it isn't known.
+        name:
+          $ref: '#/components/schemas/Name'
+        platform:
+          $ref: '#/components/schemas/Platform'
+        version:
+          $ref: '#/components/schemas/Version'
+        sets:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Set'
+        runs:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Run'
+    Set:
+      type: object
+      required: [id, name, schedule, needsAttention, running, destinations]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          $ref: '#/components/schemas/Name'
+        schedule:
+          type: object
+          required: [kind]
+          properties:
+            kind:
+              $ref: '#/components/schemas/Word'
+            minutes:
+              $ref: '#/components/schemas/Count'
+            minute:
+              $ref: '#/components/schemas/Count'
+            hour:
+              $ref: '#/components/schemas/Count'
+            weekday:
+              $ref: '#/components/schemas/Count'
+          description: |
+            `everyMinutes` with `minutes`, `hourly` with `minute`, `daily` with `hour` and `minute`,
+            or `weekly` with `weekday` (1 is Sunday) as well. In the computer's own time zone.
+        needsAttention:
+          type: boolean
+        running:
+          type: boolean
+        nextDue:
+          type: string
+          format: date-time
+          nullable: true
+          description: Written like a `Time`
+        destinations:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [id, label, primary]
+            properties:
+              id:
+                type: string
+                format: uuid
+              label:
+                $ref: '#/components/schemas/Name'
+              primary:
+                type: boolean
+              reachable:
+                type: boolean
+                nullable: true
+                description: Null when it isn't known
+    Run:
+      type: object
+      description: Only runs that have ended
+      required: [id, groupId, kind, setId, destinationId, status, trigger, startedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/RunId'
+        groupId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,100}$'
+          description: The `id` of the backup that this run belongs to, or its own
+        kind:
+          type: string
+          pattern: '^[a-z][a-zA-Z_]{0,29}$'
+          description: '`backup`, `copy`, `check`, `prune`, `purge`, `restore` or `init`'
+        setId:
+          type: string
+          format: uuid
+        destinationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          pattern: '^[a-z][a-zA-Z_]{0,29}$'
+          description: '`success`, `warning`, `failed` or `skipped`'
+        trigger:
+          type: string
+          pattern: '^[a-z][a-zA-Z_]{0,29}$'
+          description: '`scheduled` or `manual`'
+        startedAt:
+          $ref: '#/components/schemas/Time'
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Written like a `Time`
+        filesNew:
+          $ref: '#/components/schemas/Count'
+        filesChanged:
+          $ref: '#/components/schemas/Count'
+        bytesAdded:
+          $ref: '#/components/schemas/Count'
+        problem:
+          type: string
+          nullable: true
+          pattern: '^[a-z][a-zA-Z_]{0,29}$'
+          description: |
+            Why it didn't go well: `storage_full`, `destination_offline`, `password_missing`,
+            `password_wrong`, `repository_locked`, `repository_missing`, `files_unreadable`,
+            `interrupted` or `other`. Never the error text, which can hold file names and addresses.

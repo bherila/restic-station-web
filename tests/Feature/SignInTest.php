@@ -61,13 +61,18 @@ final class SignInTest extends TestCase
         $this->get('/sign-in')->assertOk()->assertSee('set up on this server yet')->assertDontSee('Continue to sign in');
     }
 
-    public function test_nothing_but_signing_out_accepts_data(): void
+    public function test_only_the_apis_accept_data_and_only_from_someone_they_know(): void
     {
-        $routes = collect(Route::getRoutes()->getRoutes())
-            ->filter(fn ($route) => array_diff($route->methods(), ['GET', 'HEAD']) !== [])
-            ->map->uri()->values()->all();
+        $changing = collect(Route::getRoutes()->getRoutes())->reject(fn ($route) => in_array('GET', $route->methods(), true));
 
-        $this->assertSame(['api/v1/sign-out'], $routes);
+        $this->assertGreaterThan(5, $changing->count());
+        foreach ($changing as $route) {
+            $address = str_replace('{id}', '6f9619ff-8b86-d011-b42d-00c04fc964ff', $route->uri());
+            $this->assertStringStartsWith('api/', $address);
+            if ($address !== 'api/v1/sign-out') {
+                $this->json($route->methods()[0], '/'.$address)->assertUnauthorized();
+            }
+        }
     }
 
     public function test_losing_access_at_the_identity_provider_ends_the_session_here(): void

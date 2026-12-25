@@ -1,0 +1,147 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import type { Computer, Connection } from '../api/client';
+import { leaveFor } from '../navigate';
+import { AddComputer } from './add-computer';
+import { Computers } from './computers';
+
+vi.mock('../navigate', () => ({ leaveFor: vi.fn() }));
+
+const answers = vi.fn<(method: string, address: string, body?: unknown) => Response>();
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+
+const laptop: Computer = {
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected',
+    connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), sets: [],
+};
+const set = (changes: Partial<Computer['sets'][number]>): Computer['sets'][number] => ({
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false,
+    lastBackup: { status: 'success', startedAt: hoursAgo(2), problem: null }, ...changes,
+});
+const connection: Connection = {
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964f1', name: 'grans-macbook', platform: 'macos', version: '0.1.7', askedAt: hoursAgo(0), status: 'waiting',
+};
+
+beforeEach(() => {
+    vi.mocked(leaveFor).mockReset();
+    answers.mockReset();
+    vi.stubGlobal('fetch', async (address: string, { method, body }: RequestInit) =>
+        answers(method!, address, typeof body === 'string' ? JSON.parse(body) : undefined));
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+async function showComputers(...computers: Computer[]) {
+    answers.mockImplementation(() => json({ data: computers }));
+    render(<MemoryRouter><Computers /></MemoryRouter>);
+    await screen.findAllByRole('listitem');
+}
+
+test('silence never reads as a good backup', async () => {
+    await showComputers({ ...laptop, state: 'silent', lastSeenAt: hoursAgo(200), sets: [set({})] });
+
+    expect(screen.getByText(/Silent. Last contact 8 days ago/).textContent).toContain('may be out of date');
+});
+
+test.each([
+    [set({}), 'Backed up 2 hours ago'],
+    [set({ lastBackup: null }), 'No backup yet'],
+    [set({ needsAttention: true }), 'Backed up 2 hours ago. Needs attention on the computer.'],
+    [set({ lastBackup: { status: 'failed', startedAt: hoursAgo(2), problem: 'storage_full' } }), 'Failed 2 hours ago: the storage is full'],
+    [set({ lastBackup: { status: 'failed', startedAt: hoursAgo(2), problem: 'something_new' } }), 'Failed 2 hours ago'],
+    [set({ lastBackup: { status: 'something_new', startedAt: hoursAgo(2), problem: null } }), 'Didn’t finish 2 hours ago'],
+])('says how a set is doing: %#', async (one, text) => {
+    await showComputers({ ...laptop, sets: [one] });
+
+    expect(screen.getByText('Documents').nextSibling?.textContent).toBe(text);
+});
+
+test('text from a computer is only ever text', async () => {
+    await showComputers({ ...laptop, name: '<img src=x onerror=alert(1)>' });
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('<img src=x onerror=alert(1)>');
+    expect(document.querySelector('img')).toBeNull();
+});
+
+test('disconnecting asks first', async () => {
+    await showComputers(laptop);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect sams-laptop' }));
+    expect(answers).toHaveBeenCalledTimes(1);
+
+    answers.mockImplementation((method) => method === 'DELETE' ? new Response(null, { status: 204 }) : json({ data: [{ ...laptop, state: 'disconnected' }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    await screen.findByText('Disconnected. It no longer reports here.');
+    expect(answers.mock.calls[1]).toEqual(['DELETE', `/api/v1/computers/${laptop.id}`, undefined]);
+    expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('a failed request can be tried again', async () => {
+    answers.mockImplementationOnce(() => json({}, 500));
+    render(<MemoryRouter><Computers /></MemoryRouter>);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    answers.mockImplementation(() => json({ data: [] }));
+    fireEvent.click(again);
+
+    await screen.findByText('No computers yet');
+    expect(screen.queryByRole('alert')).toBeNull();
+});
+
+async function findComputer() {
+    render(<MemoryRouter><AddComputer /></MemoryRouter>);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ktrm bqxd' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find computer' }));
+}
+
+test('adding a computer: look, claim, wait for its yes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers.mockImplementation(() => json({ data: connection }));
+    await findComputer();
+    const check = within(await screen.findByRole('region', { name: 'Check that it’s the right one' }));
+    expect(check.getByText('grans-macbook')).toBeTruthy();
+    expect(answers.mock.calls).toEqual([['POST', '/api/v1/connections/find', { code: 'ktrm bqxd' }]]);
+
+    answers.mockImplementation(() => json({ data: { ...connection, status: 'claimed' } }));
+    fireEvent.click(check.getByRole('button', { name: 'Add this computer' }));
+    await screen.findByText('3. Say yes on grans-macbook');
+    expect(answers.mock.lastCall).toEqual(['POST', '/api/v1/connections/claim', { code: 'ktrm bqxd' }]);
+
+    // One failed look doesn't end it.
+    answers.mockImplementationOnce(() => json({}, 500)).mockImplementation(() => json({ data: { ...connection, status: 'connected' } }));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(screen.getByText('3. Say yes on grans-macbook')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(3000);
+    await screen.findByText('grans-macbook is connected');
+});
+
+test('adding a computer: someone there said no', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers.mockImplementation(() => json({ data: { ...connection, status: 'claimed' } }));
+    await findComputer();
+    await screen.findByText('3. Say yes on grans-macbook');
+
+    answers.mockImplementation(() => json({}, 404));
+    await vi.advanceTimersByTimeAsync(3000);
+    await screen.findByText('grans-macbook wasn’t connected');
+});
+
+test('changing the code forgets the computer that was found with the old one', async () => {
+    answers.mockImplementation(() => json({ data: connection }));
+    await findComputer();
+    await screen.findByRole('button', { name: 'Add this computer' });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'XXXX' } });
+
+    expect(screen.queryByRole('button', { name: 'Add this computer' })).toBeNull();
+});
+
+test('an unknown code and a lost session are explained', async () => {
+    answers.mockImplementation(() => json({}, 404));
+    await findComputer();
+    expect((await screen.findByRole('alert')).textContent).toContain('No computer is waiting with this code');
+
+    answers.mockImplementation(() => json({}, 401));
+    fireEvent.click(screen.getByRole('button', { name: 'Find computer' }));
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledWith('/sign-in'));
+});

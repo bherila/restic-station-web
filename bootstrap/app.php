@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ComputerKey;
 use App\Http\Middleware\SecurityHeaders;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
 use Illuminate\Foundation\Application;
@@ -14,10 +15,14 @@ return Application::configure(basePath: dirname(__DIR__))
         web: [__DIR__.'/../routes/web.php'],
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
-        then: fn () => Route::middleware('web')->prefix('api/v1')->group(base_path('routes/api.php')),
+        then: function (): void {
+            Route::middleware('web')->prefix('api/v1')->group(base_path('routes/api.php'));
+            Route::middleware('throttle:computer')->prefix('api/computer/v1')->group(base_path('routes/computer.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
+        $middleware->alias(['computer' => ComputerKey::class]);
         // Does nothing until BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED is on.
         $middleware->web(append: [RequireActiveProviderSession::class]);
         $middleware->redirectGuestsTo(fn () => route('sign-in'));
