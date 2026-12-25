@@ -80,6 +80,8 @@ On a server, also:
   php artisan auth-manager:migrate --force
   ```
 
+- If you set variables outside `.env`, as containers do, put the three lines from the setup command there.
+  Those come before `.env`.
 - Run `php artisan schedule:run` every minute, which removes expired sign-in data.
 - Set `AUTH_MANAGER_EMBEDDED_KEYS_PATH` to a folder outside the app if a deploy replaces the app's
   folder. Without the keys nobody can sign in until you run the setup command again.

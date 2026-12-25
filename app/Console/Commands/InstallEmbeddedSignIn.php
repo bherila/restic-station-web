@@ -77,7 +77,7 @@ final class InstallEmbeddedSignIn extends Command
         }
         if (! app(RecoveryHighWater::class)->current()) {
             $this->components->error('auth-manager found fewer sign-in records than it had before, or can\'t check them, so it won\'t confirm that people are still signed in. '
-                .'If you restored or reset the database, set AUTH_MANAGER_RECOVERY_EPOCH='.(app(RecoveryHighWater::class)->epoch() + 1).' in .env and run this again. That ends everyone\'s session. If not, see the log.');
+                .'If you restored or reset the database, set AUTH_MANAGER_RECOVERY_EPOCH='.(app(RecoveryHighWater::class)->epoch() + 1).' in .env, or higher if you raised it before, and run this again. That ends everyone\'s session. If not, see the log.');
 
             return self::FAILURE;
         }
@@ -94,8 +94,11 @@ final class InstallEmbeddedSignIn extends Command
                 return self::FAILURE;
             }
             $manager = $answers->validated();
-            if (User::query()->where('email', $manager['email'])->exists()) {
-                $this->components->error("{$manager['email']} already has an account, but it can't manage others or is switched off. To make it a manager, run \"php artisan auth-manager:user-roles {$manager['email']} --add=admin\", then run this again.");
+            $account = User::firstHoldingEmail(User::query(), $manager['email']);
+            if ($account !== null) {
+                $this->components->error($account->canLogin()
+                    ? "{$account->email} already has an account, but it can't manage others. To make it a manager, run \"php artisan auth-manager:user-roles {$account->email} --add=admin\", then run this again."
+                    : "{$account->email} already has an account, but it is switched off. Run this again with another address, and switch it on at /auth afterwards.");
 
                 return self::FAILURE;
             }

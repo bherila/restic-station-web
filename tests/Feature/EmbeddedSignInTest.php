@@ -180,15 +180,18 @@ final class EmbeddedSignInTest extends TestCase
         $this->install()->assertSuccessful();
         $this->inAuthManager(fn () => SignInUser::query()->sole()->forceFill(['user_role' => 'user'])->save());
 
-        $this->install()->expectsOutputToContain('auth-manager:user-roles alex@example.com --add=admin')->assertFailed();
+        $capitals = ['--name' => 'Alex Rivera', '--email' => 'Alex@example.com'];
+        $this->artisan('sign-in:install', $capitals)->expectsOutputToContain('auth-manager:user-roles alex@example.com --add=admin')->assertFailed();
+
+        $this->inAuthManager(fn () => SignInUser::query()->sole()->forceFill(['disabled_at' => now()])->save());
+        $this->artisan('sign-in:install', $capitals)->expectsOutputToContain('it is switched off')->assertFailed();
     }
 
     public function test_an_address_that_auth_manager_refuses_is_named(): void
     {
-        $start = Process::path(base_path())->env(['APP_URL' => 'http://192.0.2.10:8000'])->run([PHP_BINARY, 'artisan', 'list']);
-
-        $this->assertTrue($start->failed());
-        $this->assertStringContainsString('APP_URL, which is http://192.0.2.10:8000 now', (string) preg_replace('/\s+/', ' ', $start->output().$start->errorOutput()));
+        $this->assertStringContainsString('APP_URL, which is http://192.0.2.10:8000 now', $this->failedStart(['APP_URL' => 'http://192.0.2.10:8000']));
+        // Other settings are not its fault.
+        $this->assertStringNotContainsString('APP_URL', $this->failedStart(['AUTH_MANAGER_RECOVERY_EPOCH' => '0']));
     }
 
     public function test_settings_are_shown_where_the_file_cannot_be_written(): void
@@ -215,6 +218,7 @@ final class EmbeddedSignInTest extends TestCase
         $page = $this->get('/auth/login')->assertOk();
         $policy = (string) $page->headers->get('Content-Security-Policy');
         $this->assertSame(1, preg_match("/script-src 'self' 'nonce-([A-Za-z0-9]{40})';/", $policy, $nonce), $policy);
+        $this->assertStringContainsString("style-src 'self' 'unsafe-inline';", $policy);
         // Every script inside the page may run, or it breaks without a word on the server.
         preg_match_all('/<script(?![^>]*\bsrc=)(?![^>]*application\/json)[^>]*>/', (string) $page->getContent(), $inline);
         $this->assertNotEmpty($inline[0]);
@@ -227,6 +231,15 @@ final class EmbeddedSignInTest extends TestCase
 
         $this->assertStringContainsString("script-src 'self';", (string) $this->get('/sign-in')->headers->get('Content-Security-Policy'));
         $this->get('/auth/nothing')->assertNotFound();
+    }
+
+    /** @param array<string, string> $settings */
+    private function failedStart(array $settings): string
+    {
+        $start = Process::path(base_path())->env($settings)->run([PHP_BINARY, 'artisan', 'list']);
+        $this->assertTrue($start->failed());
+
+        return (string) preg_replace('/\s+/', ' ', $start->output().$start->errorOutput());
     }
 
     private function install(): PendingCommand
