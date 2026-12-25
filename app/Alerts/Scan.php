@@ -89,7 +89,7 @@ final class Scan
         return new Finding(Alert::SILENT, match (true) {
             $computer->isOverdue() => $counts ? true : null,
             // Someone chose a longer time. It is still silent, and that isn't "solved".
-            $silence !== null && $computer->last_seen_at < $silence->created_at => null,
+            $silence?->mailed_at !== null && $computer->last_seen_at < $silence->created_at => null,
             default => false,
         });
     }

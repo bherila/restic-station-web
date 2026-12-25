@@ -43,7 +43,7 @@ final class SendAlerts extends Command
         }
     }
 
-    /** @return bool whether everything was done. One computer or person must not hold up the others. */
+    /** @return bool whether nothing went wrong. One computer or person must not hold up the others. */
     private function lookAndSend(Watch $watch, Scan $scan, Email $email): bool
     {
         $deadline = now()->addSeconds(self::SECONDS_TO_START_SENDING);
@@ -52,20 +52,22 @@ final class SendAlerts extends Command
         $computers = Computer::whereNull('disconnected_at')->orWhereHas('alerts')->pluck('id');
         $done = $this->each($computers, fn (string $id) => $scan->computer($id, $silenceCounts));
 
-        // Checked here too, because this can have other settings than the web server.
+        // Checked here too, because this can have other settings than the web server. It isn't finished,
+        // so /health says so. It isn't an error either, or the log of a first try would be full of them.
         if (! Email::isSetUp()) {
             $this->warn('There are no mail settings, so nothing was sent.');
-            $done = false;
-        } else {
-            config(['mail.mailers.smtp.timeout' => self::SECONDS_TO_ANSWER]);
-            $people = User::whereNotNull('alert_email_failing_since')->orWhereHas('computers.alerts',
-                fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->pluck('id');
-            $done = $this->each($people, function (int $id) use ($email, $deadline): void {
-                throw_if(now()->isAfter($deadline), 'Sending alerts takes too long. The rest waits for the next run.');
-                $person = User::findOrFail($id);
-                $this->line($email->tell($person) ? "Told person $id." : "Couldn’t reach person $id.");
-            }) && $done;
+
+            return $done;
         }
+
+        config(['mail.mailers.smtp.timeout' => self::SECONDS_TO_ANSWER]);
+        $people = User::whereNotNull('alert_email_failing_since')->orWhereHas('computers.alerts',
+            fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->pluck('id');
+        $done = $this->each($people, function (int $id) use ($email, $deadline): void {
+            throw_if(now()->isAfter($deadline), 'Sending alerts takes too long. The rest waits for the next run.');
+            $person = User::findOrFail($id);
+            $this->line($email->tell($person) ? "Told person $id." : "Couldn’t reach person $id.");
+        }) && $done;
 
         if ($done) {
             $watch->finish();

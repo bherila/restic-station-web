@@ -58,7 +58,7 @@ final class AlertsTest extends TestCase
 
         $this->report(['failed', 'storage_full']);
         $this->assertSame(['sams-laptop: “Documents” isn’t being backed up'], $this->news());
-        $this->assertMailSays('The last two backups to Office failed. The storage is full.');
+        $this->assertMailSays('Two backups in a row to Office failed. The storage is full.');
 
         // Not one every time, or every day.
         $this->report(['failed', 'storage_full'], ['failed', 'other']);
@@ -112,7 +112,7 @@ final class AlertsTest extends TestCase
         $this->report(...[['success'], ['failed', 'destination_offline', 'copy', self::CLOUD], ['success'], ['failed', null, 'copy', self::CLOUD]]);
 
         $this->assertSame(['sams-laptop: “Documents” isn’t being copied to Cloud'], $this->news());
-        $this->assertMailSays('The last two copies failed. Open Restic Station on that computer to see why.');
+        $this->assertMailSays('Two copies in a row failed. Open Restic Station on that computer to see why.');
 
         $this->report(['success'], ['success', null, 'copy', self::CLOUD]);
         $this->assertSame(['Solved: sams-laptop copies “Documents” to Cloud again'], $this->news());
@@ -203,10 +203,28 @@ final class AlertsTest extends TestCase
         $this->report();
         $this->travel(5)->days();
         $this->assertSame([], $this->news());
-        $this->wait(23);
+        // A short one after a long one doesn't cut that time short.
+        $this->wait(20);
+        $this->travel(2)->hours();
+        $this->assertSame([], $this->news());
+        $this->wait(1);
         $this->assertSame([], $this->news());
         $this->wait(2);
         $this->assertCount(1, $this->news());
+    }
+
+    public function test_a_longer_time_also_ends_a_silence_that_nobody_was_told_of(): void
+    {
+        Exceptions::fake();
+        $this->report();
+        $this->wait(74);
+        $this->breakMail();
+        $this->artisan('alerts:send');
+        $this->assertDatabaseCount('alerts', 1);
+
+        $this->choose(['silentAfterDays' => 7]);
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
     }
 
     public function test_a_server_that_is_off_most_of_every_day_still_notices_silence(): void
@@ -385,7 +403,7 @@ final class AlertsTest extends TestCase
 
         $this->artisan('alerts:mute', ['email' => 'nobody@example.com'])->assertFailed();
         $this->getJson('/health')->assertServiceUnavailable();
-        $this->artisan('alerts:mute', ['email' => 'sam@example.com'])->assertSuccessful();
+        $this->artisan('alerts:mute', ['email' => 'Sam@example.com'])->assertSuccessful();
         $this->getJson('/health')->assertOk();
         $this->assertSame([], $this->news());
         $this->asOwner()->getJson('/api/v1/alerts')->assertJsonPath('data.choices.backupFailed', false);
@@ -397,13 +415,17 @@ final class AlertsTest extends TestCase
         $this->report(['failed'], ['failed']);
         Computer::factory()->create(['created_at' => now()->subDays(9)]);
         $sent = 0;
-        $this->mailServer(function () use (&$sent): void {
+        $timeout = null;
+        $this->mailServer(function () use (&$sent, &$timeout): void {
             $sent++;
+            $timeout = config('mail.mailers.smtp.timeout');
             $this->travel(11)->minutes();
         });
 
         $this->artisan('alerts:send')->assertFailed();
         $this->assertSame(1, $sent);
+        // One that is slow to confirm must not get it again.
+        $this->assertSame(120, $timeout);
         $this->artisan('alerts:send')->assertSuccessful();
         $this->assertSame(2, $sent);
     }
@@ -475,10 +497,24 @@ final class AlertsTest extends TestCase
         $answer = $this->get('/health')->assertOk()->assertExactJson(['status' => 'ok']);
         $this->assertSame([], $answer->headers->getCookies());
 
-        $this->travel(29)->minutes();
+        $this->travel(39)->minutes();
         $this->get('/health')->assertOk();
         $this->travel(2)->minutes();
         $this->get('/health')->assertServiceUnavailable();
+    }
+
+    public function test_a_clock_that_was_once_wrong_blocks_nothing(): void
+    {
+        $this->travel(300)->days();
+        $this->artisan('alerts:send');
+        $this->travel(-300)->days();
+        $this->get('/health')->assertServiceUnavailable();
+
+        $this->report();
+        $this->assertSame([], $this->news());
+        $this->get('/health')->assertOk();
+        $this->wait(74);
+        $this->assertSame(['sams-laptop: no contact for 3 days'], $this->news());
     }
 
     public function test_a_look_that_fails_is_not_fine_and_the_others_go_on(): void
@@ -499,7 +535,7 @@ final class AlertsTest extends TestCase
     {
         config($settings);
         $this->report(['failed'], ['failed']);
-        $this->artisan('alerts:send');
+        $this->artisan('alerts:send')->assertSuccessful();
 
         Mail::assertNothingSent();
         $this->assertNull(Alert::sole()->mailed_at);

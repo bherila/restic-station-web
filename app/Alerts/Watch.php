@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\DB;
 /** Whether anyone is looking after the computers. If this server stops, nobody gets an alert. */
 final class Watch
 {
-    /** Longer than one run may take, plus the wait for the next. */
-    private const int MINUTES_UNTIL_LATE = 30;
+    /** A run that was killed keeps the next ones out for 20 minutes, and one can take 10. */
+    private const int MINUTES_UNTIL_LATE = 40;
 
     /** A shorter break is no reason that a computer is days late. */
     private const int MINUTES_OF_BREAK = 60;
@@ -32,6 +32,8 @@ final class Watch
         if ($break > self::MINUTES_OF_BREAK) {
             $from = $from->max($now->addMinutes((int) min($break / 4, self::MOST_MINUTES_TO_REPORT)));
         }
+        // Later only if the clock was wrong.
+        $from = $from->min($now->addMinutes(self::MOST_MINUTES_TO_REPORT));
         $this->write(['silence_counts_from' => $from, 'looked_at' => $now]);
 
         return $from->lessThanOrEqualTo($now);
@@ -45,8 +47,11 @@ final class Watch
     /** Whether alerts go out. False as soon as something keeps even one person from getting theirs. */
     public function isFine(): bool
     {
+        $finished = $this->row()->finished_at;
+
         return Email::isSetUp()
-            && ! $this->isOlder($this->row()->finished_at, now()->subMinutes(self::MINUTES_UNTIL_LATE))
+            // Not in the future either, which is from when the clock was wrong.
+            && $finished !== null && abs(CarbonImmutable::parse($finished)->diffInMinutes(now())) <= self::MINUTES_UNTIL_LATE
             && User::where('alert_email_failing_since', '<', now()->subHours(Email::HOURS_OF_TRYING))->doesntExist();
     }
 
@@ -59,10 +64,5 @@ final class Watch
     private function write(array $values): void
     {
         DB::table('alert_watch')->where('id', 1)->update($values);
-    }
-
-    private function isOlder(?string $time, \DateTimeInterface $than): bool
-    {
-        return $time === null || CarbonImmutable::parse($time)->isBefore($than);
     }
 }

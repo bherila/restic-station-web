@@ -59,8 +59,8 @@ final class AlertsMail extends PlainMail
         $seen = $alert->computer->last_seen_at;
 
         return match ($alert->kind) {
-            Alert::BACKUP => ["$computer: “{$set}” isn’t being backed up", "The last two backups to $destination failed. $reason"],
-            Alert::COPY => ["$computer: “{$set}” isn’t being copied to $destination", "The last two copies failed. $reason"],
+            Alert::BACKUP => ["$computer: “{$set}” isn’t being backed up", "Two backups in a row to $destination failed. $reason"],
+            Alert::COPY => ["$computer: “{$set}” isn’t being copied to $destination", "Two copies in a row failed. $reason"],
             Alert::DAMAGED => ["$computer: a check found a problem in the backups of “{$set}”",
                 "The repository at $destination has errors. Some backups in it may be damaged, or a part of it couldn’t be read, for example because the connection was lost. "
                 .'Open Restic Station on that computer to see the log of the check.'],

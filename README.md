@@ -155,7 +155,7 @@ On the server:
 
 3. **Have a service on another server open `/health` every few minutes, and tell you when the answer isn't
    200.** Nobody gets an alert when this server or its scheduler stops, so something else has to notice.
-   `/health` answers 200 only when the console looked for problems in the last 30 minutes, has mail
+   `/health` answers 200 only when the console looked for problems in the last 40 minutes, has mail
    settings, and no email has been waiting for more than an hour. Otherwise it answers 503. It says
    nothing else, and needs no sign-in.
 
@@ -164,7 +164,8 @@ When emails to someone can't be sent, `php artisan alerts:mute` lists them, and 
 Otherwise `/health` keeps failing.
 
 After a break of more than an hour, computers get some time to report before they count as silent, up to
-a day after a long break, because they may have tried while the server was away.
+a day after a long break, because they may have tried while the server was away. So a server that runs only a few hours a day may never notice
+silence.
 
 ## Check your changes
 

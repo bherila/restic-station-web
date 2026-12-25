@@ -23,7 +23,7 @@ final class MuteAlerts extends Command
         }
 
         // Several people can have the same address, for example with accounts from different places.
-        $people = User::where('email', $this->argument('email'))->get();
+        $people = User::whereRaw('lower(email) = ?', [strtolower($this->argument('email'))])->get();
         if ($people->isEmpty()) {
             $this->error('Nobody here has this address.');
 
