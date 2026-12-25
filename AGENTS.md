@@ -29,6 +29,15 @@ part you are changing.
 - Match people by identity provider and subject, never by email address.
 - "Not heard from" is a state of its own. Never show silence as success.
 
+**auth-manager inside this app** is a release pinned in `composer.json`. It loads only when
+`config/auth-manager-embedded.php` turns it on, and nothing here may depend on it: the app must work
+the same with an auth-manager somewhere else. To move to a new release:
+
+1. Check the zip against the release's `SHA256SUMS-source`, then change its version, address, commit and
+   SHA-1 in `composer.json`.
+2. Copy `require` and `autoload` from the `composer.json` in the zip. Composer doesn't read that one.
+3. Look for new routes, inline scripts and shortcuts for development (`EmbeddedSignInPolicy`).
+
 **This repository is public.** Use made-up names and `example.com` addresses. Keep real hosts, accounts
 and settings out of code, tests, docs and commit messages.
 

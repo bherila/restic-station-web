@@ -16,11 +16,14 @@ final class SecurityHeaders
     {
         $response = $next($request);
 
-        // Vite's development server and Laravel's error page need scripts that this refuses.
-        if (! app()->isLocal()) {
+        // Vite's development server and Laravel's error page need scripts that this refuses. Only
+        // auth-manager's pages at /auth come with a policy of their own (EmbeddedSignInPolicy).
+        if (! app()->isLocal() && ! $response->headers->has('Content-Security-Policy')) {
             $response->headers->set('Content-Security-Policy', self::CONTENT_SECURITY_POLICY);
         }
-        $response->headers->set('Referrer-Policy', 'same-origin');
+        if (! $response->headers->has('Referrer-Policy')) {
+            $response->headers->set('Referrer-Policy', 'same-origin');
+        }
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 
         // A shared browser must not show the last person's computers after they sign out.

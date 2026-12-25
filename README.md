@@ -35,18 +35,73 @@ pnpm run dev
 
 ## Sign-in
 
-People sign in through an [auth-manager](https://github.com/bherila/auth-manager) instance, using
-[auth-laravel](https://github.com/bherila/auth-laravel). This app stores no passwords.
+People sign in through [auth-manager](https://github.com/bherila/auth-manager), using
+[auth-laravel](https://github.com/bherila/auth-laravel). There are two ways to have one. You can start
+with the first and [move to the second](https://github.com/bherila/auth-manager/blob/main/docs/switching-modes.md)
+later.
+
+|  | Inside this app | An auth-manager of its own |
+| --- | --- | --- |
+| For | One household, or a first try | Several apps that share accounts |
+| Address | `APP_URL` followed by `/auth` | A separate one |
+| Setup | One command | By hand, there and here |
+
+**Which is safer?** Inside this app, the console and the sign-in pages share one address. A script that
+got into the console could then act as you on the sign-in pages too. Once this console can hold storage
+keys and passwords, a separate address will be the safer choice.
+
+### Inside this app
+
+1. Set up mail in `.env`. People sign in with a code sent to their address, and that is also how
+   auth-manager knows the address is theirs. With `MAIL_MAILER=log`, the codes are in
+   `storage/logs/laravel.log`, which is enough for a first try.
+2. Set `AUTH_MANAGER_EMBEDDED=true` in `.env`.
+3. Run this as the user that the web server runs as. It asks for your name and email address, and makes
+   you the first manager. It is safe to run again, for example after `APP_URL` changed.
+
+   ```sh
+   php artisan sign-in:install
+   ```
+
+4. Open the app and choose **Email me a sign-in code instead**. You can add a passkey or a password
+   afterwards, at `/auth/settings`.
+
+To add someone, open `/auth`, then **People** and **Add a person**, and tick this app under **Initial
+application grants**.
+
+On a server, also:
+
+- Run both of these on every deploy, in this order, before the new version answers requests:
+
+  ```sh
+  php artisan migrate --force
+  php artisan auth-manager:migrate --force
+  ```
+
+- Run `php artisan schedule:run` every minute, which removes expired sign-in data.
+- Set `AUTH_MANAGER_EMBEDDED_KEYS_PATH` to a folder outside the app if a deploy replaces the app's
+  folder. Without the keys nobody can sign in until you run the setup command again.
+- Before anyone adds a passkey, choose `WEBAUTHN_RP_ID` if you may move to a separate address later.
+  Passkeys only move along under the same parent domain, which the guide above explains.
+- Make sure the server can reach itself at `APP_URL`.
+
+[auth-manager's guide](https://github.com/bherila/auth-manager/blob/main/docs/embedded-mode.md) has more
+settings. The path `/auth` is fixed here.
+
+### An auth-manager of its own
 
 1. In auth-manager, register this app as a confidential client. The redirect address is your
    `APP_URL` followed by `/oauth/callback`.
 2. There, give access to the people who may use it. Anyone auth-manager lets through gets an account
    here the first time they sign in.
 3. Put the client's id and secret, and auth-manager's address, in `.env`.
-4. When sign-in works, set `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true`. Someone who loses access at
-   auth-manager then also loses their session here.
 
 auth-manager must have verified the person's email address. Without that, sign-in is refused.
+
+### Both ways
+
+When sign-in works, set `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true`. Someone who loses access at
+auth-manager then also loses their session here.
 
 In production, also set `APP_ENV=production`, `APP_DEBUG=false` and `SESSION_SECURE_COOKIE=true`, and
 serve it over HTTPS only.

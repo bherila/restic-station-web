@@ -1,0 +1,272 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Models\PassportClient;
+use BWH\AuthManager\Models\User as SignInUser;
+use Closure;
+use Dotenv\Dotenv;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
+use Illuminate\Http\Client\Request as OutgoingRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Testing\PendingCommand;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Passport;
+use Tests\TestCase;
+
+/** The console with auth-manager inside it, at /auth: a real one, in this test's database. */
+final class EmbeddedSignInTest extends TestCase
+{
+    use DatabaseMigrations;
+
+    private const string ORIGIN = 'http://localhost';
+
+    private const array MANAGER = ['--name' => 'Alex Rivera', '--email' => 'alex@example.com'];
+
+    private string $directory;
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/restic-station-web-'.Str::uuid();
+        mkdir($this->directory, 0700);
+        file_put_contents($this->directory.'/.env', "APP_NAME=Example\nOAUTH_PROVIDER_URL=https://auth.example.com\nOAUTH_CLIENT_ID=\nOAUTH_CLIENT_SECRET=\n");
+        // The app decides at start whether auth-manager runs in it.
+        $this->environment([
+            'AUTH_MANAGER_EMBEDDED' => 'true',
+            'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => $this->directory.'/keys',
+            'SESSION_DRIVER' => 'database',
+            'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => $this->directory.'/high-water.json',
+        ]);
+
+        parent::setUp();
+
+        $this->app->useEnvironmentPath($this->directory);
+        config(['bherila-auth.oauth_client.client_id' => null, 'bherila-auth.oauth_client.client_secret' => null]);
+    }
+
+    /** The tables of auth-manager are not in the app's migrations, so everything goes at the end. */
+    public function runDatabaseMigrations(): void
+    {
+        // A second connection to :memory: would be a second, empty database.
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            DB::connection('auth-manager')->setPdo(DB::connection()->getPdo());
+        }
+        $this->artisan('migrate:fresh')->assertSuccessful();
+        $this->beforeApplicationDestroyed(function (): void {
+            $this->artisan('db:wipe');
+            RefreshDatabaseState::$migrated = false;
+            RefreshDatabaseState::$inMemoryConnections = [];
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        Passport::$keyPath = null;
+        $this->environment(['AUTH_MANAGER_EMBEDDED' => 'false', 'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => null, 'SESSION_DRIVER' => 'array', 'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => null]);
+        (new Filesystem)->deleteDirectory($this->directory);
+    }
+
+    public function test_the_first_manager_signs_in_with_an_emailed_code_after_one_command(): void
+    {
+        $this->install()->assertSuccessful();
+
+        $this->answerOwnRequests();
+        $authorize = (string) $this->browse('/oauth/redirect')->headers->get('Location');
+        $this->assertStringStartsWith(self::ORIGIN.'/auth/oauth/authorize?', $authorize);
+        $this->browse($authorize)->assertRedirect(self::ORIGIN.'/auth/login');
+
+        $attempt = $this->browse('/auth/login/email-code', ['email' => 'alex@example.com'])->assertOk()->json('attempt_token');
+        $back = $this->browse('/auth/api/auth/two-factor/verify', ['attempt_token' => $attempt, 'code' => $this->emailedCode()])
+            ->assertOk()->json('redirect');
+        $callback = (string) $this->browse($back)->headers->get('Location');
+        $this->assertStringStartsWith(self::ORIGIN.'/oauth/callback?', $callback);
+        $this->browse($callback)->assertRedirect('/');
+
+        $account = User::sole();
+        $this->assertSame(['Alex Rivera', 'alex@example.com', 'auth-manager'], [$account->name, $account->email, $account->oauth_provider]);
+        $this->assertTrue(Str::isUlid($account->oauth_subject), 'A subject that counts from 1 could be someone else at another auth-manager.');
+        $this->browse('/api/v1/me')->assertOk();
+    }
+
+    public function test_running_the_command_again_changes_nothing(): void
+    {
+        $this->install()->assertSuccessful();
+        $before = file_get_contents($this->directory.'/.env');
+        $key = file_get_contents($this->directory.'/keys/oauth-private.key');
+
+        $this->useSavedSettings();
+        $this->artisan('sign-in:install')->assertSuccessful();
+
+        $this->assertSame($before, file_get_contents($this->directory.'/.env'));
+        $this->assertSame($key, file_get_contents($this->directory.'/keys/oauth-private.key'));
+        $this->assertSame([1, 1], $this->inAuthManager(fn (): array => [SignInUser::query()->count(), PassportClient::query()->count()]));
+    }
+
+    public function test_running_the_command_again_repairs_lost_settings_and_follows_a_new_address(): void
+    {
+        $this->install()->assertSuccessful();
+        $before = $this->savedSettings();
+
+        // As if the first run stopped before it saved anything, which nothing here remembers.
+        file_put_contents($this->directory.'/.env', '');
+        $this->artisan('sign-in:install')->assertSuccessful();
+        $after = $this->savedSettings();
+        $this->assertSame($before['OAUTH_CLIENT_ID'], $after['OAUTH_CLIENT_ID']);
+        $this->assertNotSame($before['OAUTH_CLIENT_SECRET'], $after['OAUTH_CLIENT_SECRET']);
+
+        $this->useSavedSettings();
+        config(['app.url' => 'https://station.example.com', 'bherila-auth.oauth_client.redirect_uri' => 'https://station.example.com/oauth/callback']);
+        $this->artisan('sign-in:install')->expectsConfirmation(
+            'People sign in through http://localhost/auth now. Accounts made that way do not carry over. Switch to https://station.example.com/auth?', 'yes',
+        )->assertSuccessful();
+        $this->assertSame('https://station.example.com/auth', $this->savedSettings()['OAUTH_PROVIDER_URL']);
+        $this->assertSame(['https://station.example.com/oauth/callback'], $this->inAuthManager(fn () => PassportClient::query()->sole()->redirect_uris));
+    }
+
+    public function test_the_command_does_not_replace_another_sign_in_without_a_yes(): void
+    {
+        config(['bherila-auth.oauth_client.base_url' => 'https://auth.example.com', 'bherila-auth.oauth_client.client_id' => 'theirs']);
+        $before = file_get_contents($this->directory.'/.env');
+
+        $this->artisan('sign-in:install', self::MANAGER)
+            ->expectsConfirmation('People sign in through https://auth.example.com now. Accounts made that way do not carry over. Switch to http://localhost/auth?')
+            ->assertFailed();
+
+        $this->assertSame($before, file_get_contents($this->directory.'/.env'));
+        $this->assertDirectoryDoesNotExist($this->directory.'/keys');
+    }
+
+    public function test_settings_are_shown_where_the_file_cannot_be_written(): void
+    {
+        unlink($this->directory.'/.env');
+
+        $this->install()->expectsOutputToContain('OAUTH_CLIENT_SECRET=')->assertSuccessful();
+    }
+
+    public function test_nobody_gets_in_without_a_password_on_a_server_left_in_development_mode(): void
+    {
+        $this->install()->assertSuccessful();
+        config(['app.env' => 'local']);
+
+        $this->post('/auth/login/dev-by-id', ['user_id' => 1])->assertNotFound();
+        $this->post('/auth/login/dev', ['email' => 'alex@example.com'])->assertNotFound();
+        $this->get('/auth/settings')->assertRedirect('/auth/login');
+    }
+
+    public function test_the_sign_in_pages_have_a_strict_policy_of_their_own(): void
+    {
+        $this->install()->assertSuccessful();
+
+        $page = $this->get('/auth/login')->assertOk();
+        $policy = (string) $page->headers->get('Content-Security-Policy');
+        $this->assertSame(1, preg_match("/script-src 'self' 'nonce-([A-Za-z0-9]{40})';/", $policy, $nonce), $policy);
+        $this->assertStringNotContainsString('unsafe', $policy);
+        // Every script inside the page may run, or it breaks without a word on the server.
+        preg_match_all('/<script(?![^>]*\bsrc=)(?![^>]*application\/json)[^>]*>/', (string) $page->getContent(), $inline);
+        $this->assertNotEmpty($inline[0]);
+        foreach ($inline[0] as $tag) {
+            $this->assertStringContainsString("nonce=\"{$nonce[1]}\"", $tag);
+        }
+
+        $this->assertStringContainsString("script-src 'self';", (string) $this->get('/sign-in')->headers->get('Content-Security-Policy'));
+        $this->get('/auth/nothing')->assertNotFound();
+    }
+
+    private function install(): PendingCommand
+    {
+        return $this->artisan('sign-in:install', self::MANAGER);
+    }
+
+    /** @return array<string, string|null> */
+    private function savedSettings(): array
+    {
+        return Dotenv::parse((string) file_get_contents($this->directory.'/.env'));
+    }
+
+    /** As the app sees them the next time it starts. */
+    private function useSavedSettings(): void
+    {
+        $saved = $this->savedSettings();
+        config([
+            'bherila-auth.oauth_client.base_url' => $saved['OAUTH_PROVIDER_URL'],
+            'bherila-auth.oauth_client.client_id' => $saved['OAUTH_CLIENT_ID'],
+            'bherila-auth.oauth_client.client_secret' => $saved['OAUTH_CLIENT_SECRET'],
+        ]);
+    }
+
+    private function inAuthManager(Closure $look): mixed
+    {
+        return app(EmbeddedContext::class)->run($look);
+    }
+
+    /**
+     * Like a browser, which keeps the cookies of the console and of auth-manager apart.
+     *
+     * @param  array<string, string>|null  $post
+     */
+    private function browse(string $address, ?array $post = null): TestResponse
+    {
+        // A server starts each request without what the last one left in memory.
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('redirect');
+        $response = $post === null ? $this->get($address) : $this->withCredentials()->postJson($address, $post);
+        foreach ($response->headers->getCookies() as $cookie) {
+            $this->withUnencryptedCookie($cookie->getName(), (string) $cookie->getValue());
+        }
+
+        return $response;
+    }
+
+    private function emailedCode(): string
+    {
+        $message = Mail::mailer('array')->getSymfonyTransport()->messages()->last();
+        $this->assertSame('alex@example.com', $message->getEnvelope()->getRecipients()[0]->getAddress());
+        $this->assertSame(1, preg_match('/\b\d{6}\b/', (string) $message->getOriginalMessage()->getTextBody(), $code));
+
+        return $code[0];
+    }
+
+    /** The console asks auth-manager over HTTP, also when that is the same server. Here it is this test. */
+    private function answerOwnRequests(): void
+    {
+        $this->useSavedSettings();
+        Http::fake([self::ORIGIN.'/auth/*' => function (OutgoingRequest $outgoing) {
+            $outer = $this->app['request'];
+            $request = Request::create($outgoing->url(), $outgoing->method(), $outgoing->isForm() ? $outgoing->data() : [], server: [
+                'HTTP_AUTHORIZATION' => $outgoing->header('Authorization')[0] ?? '',
+                'HTTP_ACCEPT' => 'application/json',
+            ]);
+            $answer = $this->app->make(Kernel::class)->handle($request);
+            $this->app->instance('request', $outer);
+            Facade::clearResolvedInstance('request');
+
+            return Http::response((string) $answer->getContent(), $answer->getStatusCode(), ['Content-Type' => 'application/json']);
+        }]);
+    }
+
+    /** @param array<string, string|null> $values */
+    private function environment(array $values): void
+    {
+        foreach ($values as $name => $value) {
+            if ($value === null) {
+                unset($_ENV[$name], $_SERVER[$name]);
+                putenv($name);
+            } else {
+                $_ENV[$name] = $_SERVER[$name] = $value;
+                putenv("{$name}={$value}");
+            }
+        }
+    }
+}

@@ -61,6 +61,11 @@ final class SignInTest extends TestCase
         $this->get('/sign-in')->assertOk()->assertSee('set up on this server yet')->assertDontSee('Continue to sign in');
     }
 
+    public function test_sign_in_inside_the_app_is_off_unless_asked_for(): void
+    {
+        $this->artisan('sign-in:install')->expectsOutputToContain('AUTH_MANAGER_EMBEDDED=true')->assertFailed();
+    }
+
     public function test_only_the_apis_accept_data_and_only_from_someone_they_know(): void
     {
         $changing = collect(Route::getRoutes()->getRoutes())->reject(fn ($route) => in_array('GET', $route->methods(), true));
