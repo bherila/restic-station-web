@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AlertsController;
 use App\Http\Controllers\ComputersController;
 use App\Http\Controllers\ConnectionRequestController;
 use App\Http\Controllers\MeController;
@@ -19,7 +20,12 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/me', MeController::class)->name('api.me');
 
     Route::get('/computers', [ComputersController::class, 'index']);
+    Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
+
+    Route::get('/alerts', [AlertsController::class, 'show']);
+    Route::put('/alerts', [AlertsController::class, 'update']);
+    Route::post('/alerts/test', [AlertsController::class, 'test'])->middleware('throttle:5,1,alerts-test');
 
     // Few tries, so nobody can find a waiting computer by guessing codes.
     Route::middleware('throttle:20,1,connection-code')->group(function (): void {

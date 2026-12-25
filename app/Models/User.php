@@ -6,6 +6,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -20,6 +21,20 @@ class User extends Authenticatable
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['email_verified_at' => 'datetime'];
+        return [
+            'email_verified_at' => 'datetime',
+            'alert_backup_failed' => 'boolean',
+            'alert_silent' => 'boolean',
+            'alert_damaged' => 'boolean',
+            'silent_after_days' => 'integer',
+            'alert_email_failing_since' => 'immutable_datetime',
+            'alert_email_tried_at' => 'immutable_datetime',
+        ];
+    }
+
+    /** @return HasMany<Computer, $this> */
+    public function computers(): HasMany
+    {
+        return $this->hasMany(Computer::class);
     }
 }

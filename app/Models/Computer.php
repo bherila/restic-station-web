@@ -19,17 +19,20 @@ class Computer extends Model
     /** @use HasFactory<ComputerFactory> */
     use HasFactory, HasUuids;
 
-    /** Longer than a night or a weekend, so a sleeping laptop is not an alarm. */
-    private const int SILENT_AFTER_DAYS = 3;
+    /** What a person can choose from. The usual 3 is longer than a night or a weekend, when a laptop sleeps. */
+    public const array SILENT_AFTER_DAYS = [1, 3, 7, 14, 30];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
+            'created_at' => 'immutable_datetime',
             'last_seen_at' => 'immutable_datetime',
             'next_contact_by' => 'immutable_datetime',
             'disconnected_at' => 'immutable_datetime',
             'needs_attention' => 'boolean',
+            'silent_after_days' => 'integer',
+            'more_runs' => 'boolean',
             'sets' => 'array',
         ];
     }
@@ -46,13 +49,29 @@ class Computer extends Model
         return $this->hasMany(Run::class);
     }
 
+    /** @return HasMany<Alert, $this> */
+    public function alerts(): HasMany
+    {
+        return $this->hasMany(Alert::class);
+    }
+
+    /**
+     * Whether it is days late for the contact it promised, by our clock. That includes a computer that
+     * never reported after someone connected it.
+     */
+    public function isOverdue(): bool
+    {
+        return ($this->next_contact_by ?? $this->last_seen_at ?? $this->created_at)
+            ->addDays($this->silent_after_days ?? $this->user->silent_after_days)->isPast();
+    }
+
     /** "silent" and "new" are states of their own: neither may read as success. */
     public function state(): string
     {
         return match (true) {
             $this->disconnected_at !== null => 'disconnected',
             $this->last_seen_at === null => 'new',
-            ($this->next_contact_by ?? $this->last_seen_at)->addDays(self::SILENT_AFTER_DAYS)->isPast() => 'silent',
+            $this->isOverdue() => 'silent',
             default => 'connected',
         };
     }

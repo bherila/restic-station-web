@@ -84,6 +84,34 @@ paths:
         '401':
           $ref: '#/components/responses/SignedOut'
   /computers/{id}:
+    patch:
+      operationId: updateComputer
+      summary: Change what the console does for one computer. The computer itself doesn't change.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [silentAfterDays]
+              properties:
+                silentAfterDays:
+                  type: integer
+                  nullable: true
+                  enum: [1, 3, 7, 14, 30, null]
+                  description: Null for the same time as the person's other computers
+      responses:
+        '204':
+          description: Changed
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
     delete:
       operationId: disconnectComputer
       summary: End a computer's access. Its history stays, and it keeps backing up.
@@ -96,6 +124,57 @@ paths:
           $ref: '#/components/responses/SignedOut'
         '404':
           $ref: '#/components/responses/NotFound'
+  /alerts:
+    get:
+      operationId: getAlerts
+      summary: What the signed-in person hears about by email
+      responses:
+        '200':
+          description: Their choices, and whether emails can reach them
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+    put:
+      operationId: updateAlerts
+      summary: Choose what to hear about
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertChoices'
+      responses:
+        '204':
+          description: Saved. A problem that is there now and wasn't chosen before gets its email soon.
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /alerts/test:
+    post:
+      operationId: sendTestEmail
+      summary: Send an email to the signed-in person's own address, to see whether it arrives
+      responses:
+        '204':
+          description: The mail server took it. Only the person can see whether it arrived.
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '503':
+          description: This server can't send email now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /connections/find:
     post:
       operationId: findConnection
@@ -216,6 +295,43 @@ components:
               data:
                 $ref: '#/components/schemas/Connection'
   schemas:
+    AlertChoices:
+      type: object
+      additionalProperties: false
+      required: [backupFailed, silent, damaged, silentAfterDays]
+      properties:
+        backupFailed:
+          type: boolean
+          description: A backup, or its copy to another destination, failed twice in a row
+        silent:
+          type: boolean
+          description: A computer wasn't heard from for too long
+        damaged:
+          type: boolean
+          description: A check found damage in a repository, or couldn't read all of it
+        silentAfterDays:
+          type: integer
+          enum: [1, 3, 7, 14, 30]
+          description: |
+            Counted from when a computer said it would report next. A single computer can have a time
+            of its own.
+    Alerts:
+      type: object
+      additionalProperties: false
+      required: [email, emailProblem, choices]
+      properties:
+        email:
+          type: string
+          format: email
+        emailProblem:
+          type: string
+          nullable: true
+          enum: [not_set_up, failing, null]
+          description: |
+            Why alerts can't reach this person: this server has no mail settings, or the last email
+            couldn't be sent. Null when nothing is known to be wrong.
+        choices:
+          $ref: '#/components/schemas/AlertChoices'
     Connection:
       type: object
       additionalProperties: false
@@ -243,7 +359,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, connectedAt, lastSeenAt, needsAttention, sets]
+      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, needsAttention, sets]
       properties:
         id:
           type: string
@@ -260,6 +376,10 @@ components:
           description: |
             `new` has never reported. `silent` is overdue, so nothing here says how its backups
             are doing now.
+        silentAfterDays:
+          type: integer
+          nullable: true
+          description: Its own time, or null when it has the same as the person's other computers
         connectedAt:
           type: string
           format: date-time

@@ -297,6 +297,12 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/Run'
+        moreRuns:
+          type: boolean
+          default: false
+          description: |
+            The computer has newer runs than these, and sends them next. Until they are here, the last
+            ones say nothing about how the backups are doing now, so nobody gets an alert about them.
     Set:
       type: object
       required: [id, name, schedule, needsAttention, running, destinations]
@@ -399,4 +405,5 @@ components:
           description: |
             Why it didn't go well: `storage_full`, `destination_offline`, `password_missing`,
             `password_unreadable`, `password_wrong`, `repository_locked`, `repository_missing`,
-            `files_unreadable`, `interrupted` or `other`. Never the error text, which can hold file names and addresses.
+            `files_unreadable`, `repository_errors` (a check found damage, or couldn't read everything
+            in the repository), `interrupted` or `other`. Never the error text, which can hold file names and addresses.

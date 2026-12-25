@@ -8,13 +8,14 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 /** The signed-in person's own computers. Everything starts from their id, never from the address alone. */
 final class ComputersController
 {
     public function index(Request $request): JsonResponse
     {
-        $computers = Computer::whereBelongsTo($request->user())->orderBy('name')->orderBy('id')->get();
+        $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
 
         return response()->json(['data' => $computers->map(fn (Computer $computer): array => [
@@ -23,6 +24,7 @@ final class ComputersController
             'platform' => $computer->platform,
             'version' => $computer->version,
             'state' => $computer->state(),
+            'silentAfterDays' => $computer->silent_after_days,
             'connectedAt' => $computer->created_at->toIso8601ZuluString(),
             'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
             'needsAttention' => (bool) $computer->needs_attention,
@@ -34,6 +36,16 @@ final class ComputersController
                 'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
             ], $computer->sets ?? []),
         ])->all()]);
+    }
+
+    public function update(Request $request, string $id): Response
+    {
+        $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
+        $computer->update(['silent_after_days' => $request->validate([
+            'silentAfterDays' => ['present', 'nullable', 'integer:strict', Rule::in(Computer::SILENT_AFTER_DAYS)],
+        ])['silentAfterDays']]);
+
+        return response()->noContent();
     }
 
     public function destroy(Request $request, string $id): Response

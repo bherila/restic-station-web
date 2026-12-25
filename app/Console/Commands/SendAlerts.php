@@ -1,0 +1,85 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Alerts\Email;
+use App\Alerts\Scan;
+use App\Alerts\Watch;
+use App\Models\Computer;
+use App\Models\User;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
+
+/** Looks at every computer and sends the emails. The scheduler runs it (routes/console.php). */
+#[Signature('alerts:send')]
+#[Description('Look for problems with backups, and email their owners once about each')]
+final class SendAlerts extends Command
+{
+    /** Longer than a run can take, or two could send the same email. */
+    private const int SECONDS_LOCKED = 900;
+
+    private const int SECONDS_TO_START_SENDING = 600;
+
+    public function handle(Watch $watch, Scan $scan, Email $email): int
+    {
+        $lock = Cache::lock('alerts:send', self::SECONDS_LOCKED);
+        if (! $lock->get()) {
+            $this->info('Another one is running.');
+
+            return self::SUCCESS;
+        }
+
+        try {
+            return $this->lookAndSend($watch, $scan, $email) ? self::SUCCESS : self::FAILURE;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return bool whether everything was done. One computer or person must not hold up the others. */
+    private function lookAndSend(Watch $watch, Scan $scan, Email $email): bool
+    {
+        $deadline = now()->addSeconds(self::SECONDS_TO_START_SENDING);
+        $since = $watch->look();
+
+        $computers = Computer::whereNull('disconnected_at')->orWhereHas('alerts')->pluck('id');
+        $done = $this->each($computers, fn (string $id) => $scan->computer($id, $since));
+
+        // Until there are mail settings, everything waits. /health says so.
+        if (Email::isSetUp()) {
+            $people = User::whereNotNull('alert_email_failing_since')->orWhereHas('computers.alerts',
+                fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->pluck('id');
+            $done = $this->each($people, function (int $id) use ($email, $deadline): void {
+                throw_if(now()->isAfter($deadline), 'Sending alerts takes too long. The rest waits for the next run.');
+                $person = User::findOrFail($id);
+                $this->line($email->tell($person) ? "Told person $id." : "Couldn’t reach person $id.");
+            }) && $done;
+        }
+
+        if ($done) {
+            $watch->finish();
+        }
+
+        return $done;
+    }
+
+    /** @param  Collection<int, mixed>  $ids */
+    private function each(Collection $ids, callable $do): bool
+    {
+        $done = true;
+        foreach ($ids as $id) {
+            try {
+                $do($id);
+            } catch (Throwable $error) {
+                report($error);
+                $done = false;
+            }
+        }
+
+        return $done;
+    }
+}

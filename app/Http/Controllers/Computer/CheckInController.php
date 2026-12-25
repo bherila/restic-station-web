@@ -63,6 +63,7 @@ final class CheckInController
             'sets.*.destinations.*.primary' => ['required', 'boolean:strict'],
             'sets.*.destinations.*.reachable' => ['nullable', 'boolean:strict'],
 
+            'moreRuns' => ['boolean:strict'],
             'runs' => ['present', 'array'],
             'runs.*.id' => ['required', 'string', self::RUN_ID],
             'runs.*.groupId' => ['required', 'string', self::RUN_ID],
@@ -98,6 +99,7 @@ final class CheckInController
                 'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
                 'needs_attention' => $report['needsAttention'] || $sets === null,
                 // Unknown now: the names stay, and nothing claims to be running.
+                'more_runs' => $report['moreRuns'] ?? false,
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
             Run::upsert(
