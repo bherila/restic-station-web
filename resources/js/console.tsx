@@ -5,6 +5,7 @@ import { Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, type Person } from './api/client';
 import { leaveFor } from './navigate';
 import { AddComputer } from './pages/add-computer';
+import { Alerts } from './pages/alerts';
 import { Computers } from './pages/computers';
 import { NotFound } from './pages/not-found';
 import { button } from './styles';
@@ -89,11 +90,15 @@ export function Console() {
                     </button>
                 </span>
             </header>
-            <Shell label="Restic Station" sections={[{ items: [{ label: 'Computers', href: '/', icon: 'layout-grid', active: pathname === '/' || pathname.startsWith('/computers/') }] }]}>
+            <Shell label="Restic Station" sections={[{ items: [
+                { label: 'Computers', href: '/', icon: 'layout-grid', active: pathname === '/' || pathname.startsWith('/computers/') },
+                { label: 'Alerts', href: '/alerts', icon: 'bell', active: pathname === '/alerts' },
+            ] }]}>
                 <main className="p-4 sm:p-6 lg:p-8">
                     <Routes>
                         <Route path="/" element={<Computers />} />
                         <Route path="/computers/add" element={<AddComputer />} />
+                        <Route path="/alerts" element={<Alerts />} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
                 </main>

@@ -15,6 +15,7 @@ const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toIS
 
 const laptop: Computer = {
     id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected',
+    silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
 const set = (changes: Partial<Computer['sets'][number]>): Computer['sets'][number] => ({

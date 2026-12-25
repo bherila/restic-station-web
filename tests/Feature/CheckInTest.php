@@ -46,6 +46,7 @@ final class CheckInTest extends TestCase
             'platform' => 'linux',
             'version' => '0.1.7',
             'state' => 'connected',
+            'silentAfterDays' => null,
             'connectedAt' => '2026-03-01T12:00:00Z',
             'lastSeenAt' => '2026-03-01T12:00:00Z',
             'needsAttention' => false,

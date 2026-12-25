@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\HealthController;
 use App\Http\Middleware\ComputerKey;
 use App\Http\Middleware\SecurityHeaders;
 use BWH\Auth\Http\Middleware\RequireActiveProviderSession;
@@ -16,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function (): void {
+            // For a service that watches this server. In no group, so that it needs no session.
+            Route::get('/health', HealthController::class);
             Route::middleware('web')->prefix('api/v1')->group(base_path('routes/api.php'));
             Route::middleware('throttle:computer')->prefix('api/computer/v1')->group(base_path('routes/computer.php'));
         },

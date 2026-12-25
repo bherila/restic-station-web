@@ -3,7 +3,8 @@
 A web console for [Restic Station](https://github.com/bherila/restic-station): see which computers
 are backed up, which have failed and which have gone silent, for yourself and your family.
 
-**This is an early version.** You can sign in, connect a computer, and see how its backups are doing.
+**This is an early version.** You can sign in, connect a computer, see how its backups are doing, and
+get an email when something is wrong with them.
 A computer needs a version of Restic Station with the `connect` command.
 
 - **Plan:** [the epic](https://github.com/bherila/restic-station/issues/245) lists every part, and each
@@ -82,7 +83,8 @@ On a server, also:
 
 - If you set variables outside `.env`, as containers do, put the three lines from the setup command there.
   Those come before `.env`.
-- Run `php artisan schedule:run` every minute, which removes expired sign-in data.
+- Run `php artisan schedule:run` every minute. Alerts need it too, and here it also removes expired
+  sign-in data.
 - Set `AUTH_MANAGER_EMBEDDED_KEYS_PATH` to a folder outside the app if a deploy replaces the app's
   folder. Without the keys nobody can sign in until you run the setup command again.
 - Before anyone adds a passkey, choose `WEBAUTHN_RP_ID` if you may move to a separate address later.
@@ -125,6 +127,45 @@ keeps what it already reported.
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
+
+## Alerts
+
+Someone gets an email when, on one of their computers:
+
+- a backup, or its copy to another destination, fails twice in a row,
+- there was no contact for 3 days longer than the computer said there would be, or
+- a check finds errors in a repository.
+
+They get one email when a problem starts and one when it's solved. A problem that no longer applies,
+for example because the backup set is gone, ends without an email. Each person chooses under **Alerts**
+what to hear about and how long a computer may be silent, also for a single computer.
+
+Two things don't cause an email yet: a computer that is in contact but has stopped making backups, and a
+second destination that is offline, because Restic Station then skips the copy.
+
+On the server:
+
+1. Set the `MAIL_` settings in `.env`, then use **Send a test email** under **Alerts**. With
+   `MAIL_MAILER=log` no alerts go out.
+2. Run the scheduler every minute, for example with cron:
+
+   ```sh
+   * * * * * cd /path/to/this/app && php artisan schedule:run >> /dev/null 2>&1
+   ```
+
+3. **Have a service on another server open `/health` every few minutes, and tell you when the answer isn't
+   200.** Nobody gets an alert when this server or its scheduler stops, so something else has to notice.
+   `/health` answers 200 only when the console looked for problems in the last 40 minutes, has mail
+   settings, and no email has been waiting for more than an hour. Otherwise it answers 503. It says
+   nothing else, and needs no sign-in.
+
+When emails to someone can't be sent, `php artisan alerts:mute` lists them, and the reason is in
+`storage/logs`. If their mailbox is gone, `php artisan alerts:mute alex@example.com` turns their alerts off.
+Otherwise `/health` keeps failing.
+
+After a break of more than an hour, computers get some time to report before they count as silent, up to
+a day after a long break, because they may have tried while the server was away. So a server that runs only a few hours a day may never notice
+silence.
 
 ## Check your changes
 

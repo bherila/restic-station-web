@@ -72,6 +72,42 @@ export interface paths {
         delete: operations["disconnectComputer"];
         options?: never;
         head?: never;
+        /** Change what the console does for one computer. The computer itself doesn't change. */
+        patch: operations["updateComputer"];
+        trace?: never;
+    };
+    "/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in person hears about by email */
+        get: operations["getAlerts"];
+        /** Choose what to hear about */
+        put: operations["updateAlerts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send an email to the signed-in person's own address, to see whether it arrives */
+        post: operations["sendTestEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -133,6 +169,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AlertChoices: {
+            /** @description A backup, or its copy to another destination, failed twice in a row */
+            backupFailed: boolean;
+            /** @description A computer wasn't heard from for too long */
+            silent: boolean;
+            /** @description A check found damage in a repository, or couldn't read all of it */
+            damaged: boolean;
+            /**
+             * @description Counted from when a computer said it would report next. A single computer can have a time
+             *     of its own.
+             * @enum {integer}
+             */
+            silentAfterDays: 1 | 3 | 7 | 14 | 30;
+        };
+        Alerts: {
+            /** Format: email */
+            email: string;
+            /**
+             * @description Why alerts can't reach this person: this server has no mail settings, or the last email
+             *     couldn't be sent. Null when nothing is known to be wrong.
+             * @enum {string|null}
+             */
+            emailProblem: "not_set_up" | "failing" | null;
+            choices: components["schemas"]["AlertChoices"];
+        };
         Connection: {
             /** Format: uuid */
             id: string;
@@ -161,6 +222,8 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "connected" | "silent" | "disconnected";
+            /** @description Its own time, or null when it has the same as the person's other computers */
+            silentAfterDays: number | null;
             /** Format: date-time */
             connectedAt: string;
             /** Format: date-time */
@@ -364,6 +427,115 @@ export interface operations {
             };
             401: components["responses"]["SignedOut"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Null for the same time as the person's other computers
+                     * @enum {integer|null}
+                     */
+                    silentAfterDays: 1 | 3 | 7 | 14 | 30 | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    getAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Their choices, and whether emails can reach them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Alerts"];
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+        };
+    };
+    updateAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertChoices"];
+            };
+        };
+        responses: {
+            /** @description Saved. A problem that is there now and wasn't chosen before gets its email soon. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    sendTestEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mail server took it. Only the person can see whether it arrived. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            429: components["responses"]["TooMany"];
+            /** @description This server can't send email now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     findConnection: {

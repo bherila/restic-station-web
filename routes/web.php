@@ -14,5 +14,5 @@ Route::get('/oauth/callback', [SignInController::class, 'callback'])
 
 // Every other address is a screen that React draws, or its "not found" page.
 Route::view('/{path?}', 'app')
-    ->where('path', '(?!(?:api|auth|build|oauth|\.well-known)(?:/|$)).*')
+    ->where('path', '(?!(?:api|auth|build|health|oauth|\.well-known)(?:/|$)).*')
     ->middleware('auth')->name('app');
