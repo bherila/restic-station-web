@@ -6,8 +6,7 @@ info:
     What the React screens use. It works with the browser session, so a request that changes
     something also sends the value of the `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header.
 
-    The API for computers will have its own path and its own keys. It isn't here yet: see
-    https://github.com/bherila/restic-station/issues/246.
+    Computers have an API of their own, with their own keys: see computer-api.yaml.
 servers:
   - url: /api/v1
 security:
@@ -64,7 +63,110 @@ paths:
                       redirect:
                         type: string
                         format: uri
+  /computers:
+    get:
+      operationId: listComputers
+      summary: The signed-in person's own computers, by name
+      responses:
+        '200':
+          description: Also lists the ones that were disconnected. Their history stays.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Computer'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+  /computers/{id}:
+    delete:
+      operationId: disconnectComputer
+      summary: End a computer's access. Its history stays, and it keeps backing up.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Its key no longer works. Also the answer when it was already disconnected.
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /connections/find:
+    post:
+      operationId: findConnection
+      summary: Look up a computer by the code it shows, without connecting it
+      requestBody:
+        $ref: '#/components/requestBodies/Code'
+      responses:
+        '200':
+          $ref: '#/components/responses/Connection'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /connections/claim:
+    post:
+      operationId: claimConnection
+      summary: Say that this computer is yours
+      description: It is connected once somebody at the computer has agreed too.
+      requestBody:
+        $ref: '#/components/requestBodies/Code'
+      responses:
+        '200':
+          $ref: '#/components/responses/Connection'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /connections/{id}:
+    get:
+      operationId: getConnection
+      summary: Whether a computer you claimed has agreed yet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          $ref: '#/components/responses/Connection'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  requestBodies:
+    Code:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              code:
+                type: string
+                maxLength: 40
+                description: In capitals or not, with or without the dash
   securitySchemes:
     session:
       type: apiKey
@@ -84,7 +186,123 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    NotFound:
+      description: It doesn't exist, it isn't yours, or the code has expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Invalid:
+      description: The request isn't as described here
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooMany:
+      description: Too many tries. Wait a minute.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Connection:
+      description: The computer that asked to be connected
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data:
+                $ref: '#/components/schemas/Connection'
   schemas:
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [id, name, platform, version, askedAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        platform:
+          type: string
+          description: '`macos`, `linux`, or something newer'
+        version:
+          type: string
+        askedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [waiting, claimed, connected, expired]
+          description: |
+            `waiting` for a person to say it is theirs, then `claimed` until someone at the
+            computer agrees.
+    Computer:
+      type: object
+      additionalProperties: false
+      required: [id, name, platform, version, state, connectedAt, lastSeenAt, needsAttention, sets]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        platform:
+          type: string
+        version:
+          type: string
+        state:
+          type: string
+          enum: [new, connected, silent, disconnected]
+          description: |
+            `new` has never reported. `silent` is overdue, so nothing here says how its backups
+            are doing now.
+        connectedAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+        needsAttention:
+          type: boolean
+          description: What the computer itself said at its last check-in. It can be true when every set is fine.
+        sets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, needsAttention, running, lastBackup]
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              needsAttention:
+                type: boolean
+                description: What the computer itself said at its last check-in
+              running:
+                type: boolean
+              lastBackup:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required: [status, startedAt, problem]
+                properties:
+                  status:
+                    type: string
+                    description: '`success`, `warning`, `failed`, `skipped`, or something newer'
+                  startedAt:
+                    type: string
+                    format: date-time
+                  problem:
+                    type: string
+                    nullable: true
+                    description: A category, as described in computer-api.yaml
     Person:
       type: object
       additionalProperties: false

@@ -4,8 +4,10 @@ import { Route, Routes, useLocation, useNavigate } from 'react-router';
 
 import { api, ApiError, type Person } from './api/client';
 import { leaveFor } from './navigate';
+import { AddComputer } from './pages/add-computer';
 import { Computers } from './pages/computers';
 import { NotFound } from './pages/not-found';
+import { button } from './styles';
 
 /** The frame around every screen: the menu, who is signed in, and the screen itself. */
 export function Console() {
@@ -17,7 +19,7 @@ export function Console() {
 
     useEffect(() => {
         const request = new AbortController();
-        api('get', '/me', request.signal).then(
+        api('get', '/me', { signal: request.signal }).then(
             ({ data }) => setPerson(data),
             (error: unknown) => {
                 if (request.signal.aborted) {
@@ -36,7 +38,7 @@ export function Console() {
 
     async function signOut() {
         try {
-            leaveFor((await api('post', '/sign-out')).data.redirect);
+            leaveFor((await api('post', '/sign-out', {})).data.redirect);
         } catch (error) {
             // The page is older than the session. Loading it again shows whether it has ended.
             if (error instanceof ApiError && error.signedOut) {
@@ -63,7 +65,7 @@ export function Console() {
             <main className="p-6" role="alert">
                 <h1 className="text-xl font-semibold">The server didn’t answer</h1>
                 <p className="mt-2">Your computers keep backing up in the meantime.</p>
-                <button type="button" className="mt-4 min-h-11 rounded-lg border border-stone-300 bg-white px-4 font-medium"
+                <button type="button" className={`mt-4 ${button}`}
                     onClick={() => { setFailed(false); setAttempt((count) => count + 1); }}>
                     Try again
                 </button>
@@ -87,10 +89,11 @@ export function Console() {
                     </button>
                 </span>
             </header>
-            <Shell label="Restic Station" sections={[{ items: [{ label: 'Computers', href: '/', icon: 'layout-grid', active: pathname === '/' }] }]}>
+            <Shell label="Restic Station" sections={[{ items: [{ label: 'Computers', href: '/', icon: 'layout-grid', active: pathname === '/' || pathname.startsWith('/computers/') }] }]}>
                 <main className="p-4 sm:p-6 lg:p-8">
                     <Routes>
                         <Route path="/" element={<Computers />} />
+                        <Route path="/computers/add" element={<AddComputer />} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
                 </main>

@@ -17,7 +17,7 @@ function show(address: string) {
 
 beforeEach(() => {
     vi.mocked(leaveFor).mockReset();
-    answers.mockReset().mockImplementation(() => json(person));
+    answers.mockReset().mockImplementation((address) => json(address.endsWith('/me') ? person : { data: [] }));
     vi.stubGlobal('fetch', async (address: string, options: RequestInit) => answers(address, options));
     document.cookie = 'XSRF-TOKEN=a%3Db';
 });
@@ -36,7 +36,7 @@ test('an unknown address has its own page, and its link stays inside the app', a
     fireEvent.click(await screen.findByRole('link', { name: 'See your computers' }));
 
     expect(screen.getByRole('heading', { level: 1, name: 'Computers' })).toBeTruthy();
-    expect(answers).toHaveBeenCalledTimes(1);
+    expect(answers.mock.calls.filter(([address]) => address.endsWith('/me'))).toHaveLength(1);
 });
 
 test('goes to the sign-in page when the session has ended', async () => {

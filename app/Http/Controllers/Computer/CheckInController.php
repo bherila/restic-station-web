@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Http\Controllers\Computer;
+
+use App\Computers\Text;
+use App\Http\Middleware\ComputerKey;
+use App\Models\Computer;
+use App\Models\Run;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * A computer says how its backups are doing. Sending the same check-in twice changes nothing.
+ *
+ * Only the fields below are kept, whatever else is sent. Categories are checked for shape and not
+ * against a list, so a newer computer can report something this version has no word for yet.
+ */
+final class CheckInController
+{
+    /** Checking many thousands of entries would keep the server busy. */
+    private const int MOST_BYTES = 1_000_000;
+
+    private const string WORD = 'regex:/^[a-z][a-zA-Z_]{0,29}$/D';
+
+    private const string RUN_ID = 'regex:/^[A-Za-z0-9_-]{1,100}$/D';
+
+    public function __invoke(Request $request): Response
+    {
+        abort_if(strlen($request->getContent()) > self::MOST_BYTES, 413, 'This check-in is too large.');
+        // Counted before the rules for each entry run, which take long for thousands of them.
+        $request->validate(['sets' => ['nullable', 'array', 'list', 'max:200'], 'runs' => ['array', 'list', 'max:200']]);
+        $request->validate(['sets.*.destinations' => ['array', 'list', 'max:50']]);
+
+        $word = ['required', 'string', self::WORD];
+        $time = ['date_format:Y-m-d\TH:i:s\Z'];
+        $text = ['present', 'nullable', 'string'];
+        $count = ['nullable', 'integer', 'min:0'];
+        $report = $request->validate([
+            'sentAt' => ['required', ...$time],
+            'nextContactInSeconds' => ['present', 'nullable', 'integer', 'min:60', 'max:31536000'],
+            'name' => $text,
+            'platform' => $word,
+            'version' => $text,
+
+            'needsAttention' => ['required', 'boolean:strict'],
+            'sets' => ['present', 'nullable', 'array'],
+            'sets.*.id' => ['required', 'uuid'],
+            'sets.*.name' => $text,
+            'sets.*.schedule' => ['required', 'array'],
+            'sets.*.schedule.kind' => $word,
+            'sets.*.schedule.minutes' => $count,
+            'sets.*.schedule.minute' => $count,
+            'sets.*.schedule.hour' => $count,
+            'sets.*.schedule.weekday' => $count,
+            'sets.*.needsAttention' => ['required', 'boolean:strict'],
+            'sets.*.running' => ['required', 'boolean:strict'],
+            'sets.*.nextDue' => ['nullable', ...$time],
+            'sets.*.destinations' => ['present', 'array'],
+            'sets.*.destinations.*.id' => ['required', 'uuid'],
+            'sets.*.destinations.*.label' => $text,
+            'sets.*.destinations.*.primary' => ['required', 'boolean:strict'],
+            'sets.*.destinations.*.reachable' => ['nullable', 'boolean:strict'],
+
+            'runs' => ['present', 'array'],
+            'runs.*.id' => ['required', 'string', self::RUN_ID],
+            'runs.*.groupId' => ['required', 'string', self::RUN_ID],
+            'runs.*.kind' => $word,
+            'runs.*.setId' => ['required', 'uuid'],
+            'runs.*.destinationId' => ['required', 'uuid'],
+            'runs.*.status' => $word,
+            'runs.*.trigger' => $word,
+            'runs.*.startedAt' => ['required', ...$time],
+            'runs.*.endedAt' => ['nullable', ...$time],
+            'runs.*.filesNew' => $count,
+            'runs.*.filesChanged' => $count,
+            'runs.*.bytesAdded' => $count,
+            'runs.*.problem' => ['nullable', 'string', self::WORD],
+        ]);
+
+        $wait = $report['nextContactInSeconds'];
+        $sets = $report['sets'] === null ? null : array_map(self::named(...), $report['sets']);
+
+        DB::transaction(function () use ($request, $report, $wait, $sets): void {
+            // Locked first, so that two check-ins wait for each other, and nothing is stored for a
+            // computer that was disconnected since this request began.
+            $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
+            abort_if($computer?->key_hash === null, ComputerKey::notConnected());
+
+            $computer->update([
+                'name' => Text::name($report['name']),
+                'platform' => $report['platform'],
+                'version' => Text::name($report['version'], 50),
+                'last_seen_at' => now(),
+                // Counted on our clock. The computer's may be wrong.
+                'next_contact_by' => $wait === null ? null : now()->addSeconds($wait),
+                'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
+                'needs_attention' => $report['needsAttention'] || $sets === null,
+                // Unknown now: the names stay, and nothing claims to be running.
+                'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
+            ]);
+            Run::upsert(
+                array_map(fn (array $run): array => $this->row($computer, $run), $report['runs']),
+                ['computer_id', 'run_id'],
+                ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
+                    'files_changed', 'bytes_added', 'problem', 'updated_at'],
+            );
+        });
+
+        return response()->noContent();
+    }
+
+    /**
+     * @param  array<string, mixed>  $set
+     * @return array<string, mixed>
+     */
+    private static function named(array $set): array
+    {
+        return [...$set, 'name' => Text::name($set['name']), 'destinations' => array_map(
+            fn (array $destination): array => [...$destination, 'label' => Text::name($destination['label'])],
+            $set['destinations'],
+        )];
+    }
+
+    /** Years before 1970 come from a wrong clock, and not every database can store them. */
+    private static function time(string $time): string
+    {
+        return CarbonImmutable::parse($time)->max('1970-01-01T00:00:00Z')->toDateTimeString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $run
+     * @return array<string, mixed>
+     */
+    private function row(Computer $computer, array $run): array
+    {
+        return [
+            'computer_id' => $computer->id,
+            'run_id' => $run['id'],
+            'group_id' => $run['groupId'],
+            'kind' => $run['kind'],
+            'set_id' => strtolower($run['setId']),
+            'destination_id' => strtolower($run['destinationId']),
+            'status' => $run['status'],
+            'trigger' => $run['trigger'],
+            'started_at' => self::time($run['startedAt']),
+            'ended_at' => isset($run['endedAt']) ? self::time($run['endedAt']) : null,
+            'files_new' => $run['filesNew'] ?? null,
+            'files_changed' => $run['filesChanged'] ?? null,
+            'bytes_added' => $run['bytesAdded'] ?? null,
+            'problem' => $run['problem'] ?? null,
+        ];
+    }
+}

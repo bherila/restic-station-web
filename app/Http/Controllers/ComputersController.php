@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Computer;
+use App\Models\Run;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+/** The signed-in person's own computers. Everything starts from their id, never from the address alone. */
+final class ComputersController
+{
+    public function index(Request $request): JsonResponse
+    {
+        $computers = Computer::whereBelongsTo($request->user())->orderBy('name')->orderBy('id')->get();
+        $last = $this->lastBackups($computers);
+
+        return response()->json(['data' => $computers->map(fn (Computer $computer): array => [
+            'id' => $computer->id,
+            'name' => $computer->name,
+            'platform' => $computer->platform,
+            'version' => $computer->version,
+            'state' => $computer->state(),
+            'connectedAt' => $computer->created_at->toIso8601ZuluString(),
+            'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
+            'needsAttention' => (bool) $computer->needs_attention,
+            'sets' => array_map(fn (array $set): array => [
+                'id' => $set['id'],
+                'name' => $set['name'],
+                'needsAttention' => $set['needsAttention'],
+                'running' => $set['running'],
+                'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
+            ], $computer->sets ?? []),
+        ])->all()]);
+    }
+
+    public function destroy(Request $request, string $id): Response
+    {
+        Computer::whereBelongsTo($request->user())->findOrFail($id)->disconnect();
+
+        return response()->noContent();
+    }
+
+    /**
+     * The last one that arrived. A computer sends them in the order they ended, so a clock that was
+     * once years ahead can't hide every failure after it.
+     *
+     * @param  Collection<int, Computer>  $computers
+     * @return array<string, array<string, mixed>> by computer id and set id
+     */
+    private function lastBackups(Collection $computers): array
+    {
+        $last = Run::selectRaw('max(id)')->whereIn('computer_id', $computers->modelKeys())->where('kind', 'backup')
+            ->groupBy('computer_id', 'set_id');
+
+        return Run::whereIn('id', $last)->get()
+            ->mapWithKeys(fn (Run $run): array => [$run->computer_id.' '.$run->set_id => [
+                'status' => $run->status,
+                'startedAt' => $run->started_at->toIso8601ZuluString(),
+                'problem' => $run->problem,
+            ]])->all();
+    }
+}

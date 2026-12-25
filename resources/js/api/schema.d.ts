@@ -41,10 +41,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/computers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in person's own computers, by name */
+        get: operations["listComputers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End a computer's access. Its history stays, and it keeps backing up. */
+        delete: operations["disconnectComputer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up a computer by the code it shows, without connecting it */
+        post: operations["findConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that this computer is yours
+         * @description It is connected once somebody at the computer has agreed too.
+         */
+        post: operations["claimConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a computer you claimed has agreed yet */
+        get: operations["getConnection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Connection: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description `macos`, `linux`, or something newer */
+            platform: string;
+            version: string;
+            /** Format: date-time */
+            askedAt: string;
+            /**
+             * @description `waiting` for a person to say it is theirs, then `claimed` until someone at the
+             *     computer agrees.
+             * @enum {string}
+             */
+            status: "waiting" | "claimed" | "connected" | "expired";
+        };
+        Computer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            platform: string;
+            version: string;
+            /**
+             * @description `new` has never reported. `silent` is overdue, so nothing here says how its backups
+             *     are doing now.
+             * @enum {string}
+             */
+            state: "new" | "connected" | "silent" | "disconnected";
+            /** Format: date-time */
+            connectedAt: string;
+            /** Format: date-time */
+            lastSeenAt: string | null;
+            /** @description What the computer itself said at its last check-in. It can be true when every set is fine. */
+            needsAttention: boolean;
+            sets: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description What the computer itself said at its last check-in */
+                needsAttention: boolean;
+                running: boolean;
+                lastBackup: {
+                    /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
+                    status: string;
+                    /** Format: date-time */
+                    startedAt: string;
+                    /** @description A category, as described in computer-api.yaml */
+                    problem: string | null;
+                } | null;
+            }[];
+        };
         Person: {
             name: string;
             /** Format: email */
@@ -73,9 +212,58 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description It doesn't exist, it isn't yours, or the code has expired */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The request isn't as described here */
+        Invalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Too many tries. Wait a minute. */
+        TooMany: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The computer that asked to be connected */
+        Connection: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    data: components["schemas"]["Connection"];
+                };
+            };
+        };
     };
-    parameters: never;
-    requestBodies: never;
+    parameters: {
+        Id: string;
+    };
+    requestBodies: {
+        Code: {
+            content: {
+                "application/json": {
+                    /** @description In capitals or not, with or without the dash */
+                    code: string;
+                };
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -131,6 +319,99 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    listComputers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Also lists the ones that were disconnected. Their history stays. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Computer"][];
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+        };
+    };
+    disconnectComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its key no longer works. Also the answer when it was already disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    findConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            200: components["responses"]["Connection"];
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["TooMany"];
+        };
+    };
+    claimConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            200: components["responses"]["Connection"];
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["TooMany"];
+        };
+    };
+    getConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Connection"];
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
         };
     };
 }
