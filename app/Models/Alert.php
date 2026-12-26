@@ -18,6 +18,10 @@ class Alert extends Model
     /** A copy of a backup to one of the set's other destinations. */
     public const string COPY = 'copy';
 
+    public const string LATE_BACKUP = 'late_backup';
+
+    public const string LATE_COPY = 'late_copy';
+
     public const string DAMAGED = 'damaged';
 
     public const string SILENT = 'silent';
@@ -25,7 +29,7 @@ class Alert extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['mailed_at' => 'immutable_datetime', 'solved_at' => 'immutable_datetime'];
+        return ['success_at' => 'immutable_datetime', 'mailed_at' => 'immutable_datetime', 'solved_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Computer, $this> */

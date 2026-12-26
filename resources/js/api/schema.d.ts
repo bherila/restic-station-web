@@ -217,8 +217,8 @@ export interface components {
             platform: string;
             version: string;
             /**
-             * @description `new` has never reported. `silent` is overdue, so nothing here says how its backups
-             *     are doing now.
+             * @description `new` has never reported. `silent` missed the promised check-in, regardless of the
+             *     email grace period. Without a promise, contact is stale after 24 hours.
              * @enum {string}
              */
             state: "new" | "connected" | "silent" | "disconnected";
@@ -226,6 +226,10 @@ export interface components {
             silentAfterDays: number | null;
             /** Format: date-time */
             connectedAt: string;
+            /** @description Some sets or destinations may be missing. Omission does not imply removal. */
+            partialConfiguration: boolean;
+            /** @description Newer runs are still arriving. The last backup is historical only. */
+            moreRuns: boolean;
             /** Format: date-time */
             lastSeenAt: string | null;
             /** @description What the computer itself said at its last check-in. It can be true when every set is fine. */
@@ -237,6 +241,14 @@ export interface components {
                 /** @description What the computer itself said at its last check-in */
                 needsAttention: boolean;
                 running: boolean;
+                /** @description Work still missing after repeated contacts, independent of email preferences. */
+                overdue: {
+                    /** @enum {string} */
+                    kind: "backup" | "copy";
+                    destination: string;
+                    /** Format: date-time */
+                    lastSuccessAt: string | null;
+                }[];
                 lastBackup: {
                     /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
                     status: string;

@@ -359,7 +359,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, needsAttention, sets]
+      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, needsAttention, sets]
       properties:
         id:
           type: string
@@ -374,8 +374,8 @@ components:
           type: string
           enum: [new, connected, silent, disconnected]
           description: |
-            `new` has never reported. `silent` is overdue, so nothing here says how its backups
-            are doing now.
+            `new` has never reported. `silent` missed the promised check-in, regardless of the
+            email grace period. Without a promise, contact is stale after 24 hours.
         silentAfterDays:
           type: integer
           nullable: true
@@ -383,6 +383,12 @@ components:
         connectedAt:
           type: string
           format: date-time
+        partialConfiguration:
+          type: boolean
+          description: Some sets or destinations may be missing. Omission does not imply removal.
+        moreRuns:
+          type: boolean
+          description: Newer runs are still arriving. The last backup is historical only.
         lastSeenAt:
           type: string
           format: date-time
@@ -395,7 +401,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, needsAttention, running, lastBackup]
+            required: [id, name, needsAttention, running, lastBackup, overdue]
             properties:
               id:
                 type: string
@@ -407,6 +413,23 @@ components:
                 description: What the computer itself said at its last check-in
               running:
                 type: boolean
+              overdue:
+                type: array
+                description: Work still missing after repeated contacts, independent of email preferences.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [kind, destination, lastSuccessAt]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [backup, copy]
+                    destination:
+                      type: string
+                    lastSuccessAt:
+                      type: string
+                      format: date-time
+                      nullable: true
               lastBackup:
                 type: object
                 nullable: true

@@ -32,8 +32,10 @@ class Computer extends Model
             'disconnected_at' => 'immutable_datetime',
             'needs_attention' => 'boolean',
             'silent_after_days' => 'integer',
+            'partial_configuration' => 'boolean',
             'more_runs' => 'boolean',
             'sets' => 'array',
+            'work' => 'array',
         ];
     }
 
@@ -71,7 +73,7 @@ class Computer extends Model
         return match (true) {
             $this->disconnected_at !== null => 'disconnected',
             $this->last_seen_at === null => 'new',
-            $this->isOverdue() => 'silent',
+            ($this->next_contact_by ?? $this->last_seen_at->addDay())->isPast() => 'silent',
             default => 'connected',
         };
     }

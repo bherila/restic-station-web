@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Computer;
 
+use App\Computers\Overdue;
 use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
 use App\Models\Computer;
@@ -56,6 +57,7 @@ final class CheckInController
             'sets.*.schedule.weekday' => $count,
             'sets.*.needsAttention' => ['required', 'boolean:strict'],
             'sets.*.running' => ['required', 'boolean:strict'],
+            'sets.*.firstBackupOverdue' => ['boolean:strict'],
             'sets.*.nextDue' => ['nullable', ...$time],
             'sets.*.destinations' => ['present', 'array'],
             'sets.*.destinations.*.id' => ['required', 'uuid'],
@@ -63,6 +65,7 @@ final class CheckInController
             'sets.*.destinations.*.primary' => ['required', 'boolean:strict'],
             'sets.*.destinations.*.reachable' => ['nullable', 'boolean:strict'],
 
+            'partialConfiguration' => ['boolean:strict'],
             'moreRuns' => ['boolean:strict'],
             'runs' => ['present', 'array'],
             'runs.*.id' => ['required', 'string', self::RUN_ID],
@@ -89,7 +92,8 @@ final class CheckInController
             $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
             abort_if($computer?->key_hash === null, ComputerKey::notConnected());
 
-            $computer->update([
+            $continuous = $computer->last_seen_at !== null && $computer->next_contact_by?->gte(now()->startOfSecond());
+            $computer->fill([
                 'name' => Text::name($report['name']),
                 'platform' => $report['platform'],
                 'version' => Text::name($report['version'], 50),
@@ -98,6 +102,9 @@ final class CheckInController
                 'next_contact_by' => $wait === null ? null : now()->addSeconds($wait),
                 'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
                 'needs_attention' => $report['needsAttention'] || $sets === null,
+                'partial_configuration' => $sets === null || ($report['partialConfiguration'] ?? (
+                    count($sets) === 200 || array_any($sets, fn (array $set): bool => in_array(count($set['destinations']), [10, 50], true))
+                )),
                 'more_runs' => $report['moreRuns'] ?? false,
                 // Unknown now: the names stay, and nothing claims to be running.
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
@@ -108,6 +115,8 @@ final class CheckInController
                 ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
                     'files_changed', 'bytes_added', 'problem', 'updated_at'],
             );
+            $computer->work = Overdue::observe($computer, $continuous);
+            $computer->save();
         });
 
         return response()->noContent();

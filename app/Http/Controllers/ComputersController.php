@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Computers\Overdue;
 use App\Models\Computer;
 use App\Models\Run;
 use Illuminate\Database\Eloquent\Collection;
@@ -18,24 +19,32 @@ final class ComputersController
         $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
 
-        return response()->json(['data' => $computers->map(fn (Computer $computer): array => [
-            'id' => $computer->id,
-            'name' => $computer->name,
-            'platform' => $computer->platform,
-            'version' => $computer->version,
-            'state' => $computer->state(),
-            'silentAfterDays' => $computer->silent_after_days,
-            'connectedAt' => $computer->created_at->toIso8601ZuluString(),
-            'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
-            'needsAttention' => (bool) $computer->needs_attention,
-            'sets' => array_map(fn (array $set): array => [
-                'id' => $set['id'],
-                'name' => $set['name'],
-                'needsAttention' => $set['needsAttention'],
-                'running' => $set['running'],
-                'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
-            ], $computer->sets ?? []),
-        ])->all()]);
+        return response()->json(['data' => $computers->map(function (Computer $computer) use ($last): array {
+            $state = $computer->state();
+            $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
+
+            return [
+                'id' => $computer->id,
+                'name' => $computer->name,
+                'platform' => $computer->platform,
+                'version' => $computer->version,
+                'state' => $state,
+                'silentAfterDays' => $computer->silent_after_days,
+                'connectedAt' => $computer->created_at->toIso8601ZuluString(),
+                'partialConfiguration' => (bool) $computer->partial_configuration,
+                'moreRuns' => (bool) $computer->more_runs,
+                'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
+                'needsAttention' => (bool) $computer->needs_attention,
+                'sets' => array_map(fn (array $set): array => [
+                    'id' => $set['id'],
+                    'name' => $set['name'],
+                    'needsAttention' => $set['needsAttention'],
+                    'running' => $set['running'],
+                    'overdue' => $overdue->summary($set),
+                    'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
+                ], $computer->sets ?? []),
+            ];
+        })->all()]);
     }
 
     public function update(Request $request, string $id): Response

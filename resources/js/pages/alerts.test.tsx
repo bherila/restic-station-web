@@ -14,7 +14,7 @@ const alerts: AlertsData = {
     email: 'sam@example.com', emailProblem: null, choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 },
 };
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', silentAfterDays: 14,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false, silentAfterDays: 14,
     connectedAt: '2026-03-01T12:00:00Z', lastSeenAt: '2026-03-01T12:00:00Z', needsAttention: false, sets: [],
 };
 
@@ -40,7 +40,7 @@ test('shows what is chosen, and saves only what was changed for a computer', asy
     expect(screen.queryByLabelText('gone')).toBeNull();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /A backup fails twice/ }));
-    fireEvent.change(screen.getByLabelText('A computer counts as silent after'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Email me about silence after'), { target: { value: '7' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved.');
     expect(answers.mock.calls.slice(2)).toEqual([
@@ -99,4 +99,44 @@ test('loading that fails can be tried again', async () => {
     await screen.findByRole('button', { name: 'Save' });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Another time for a single computer')).toBeNull();
+});
+
+test('saving defaults leaves previously saved overrides alone', async () => {
+    await show();
+    const select = screen.getByLabelText<HTMLSelectElement>('sams-laptop');
+    fireEvent.change(select, { target: { value: '7' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(select.value).toBe('7');
+
+    fireEvent.change(screen.getByLabelText('Email me about silence after'), { target: { value: '14' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(answers.mock.calls.filter(([method]) => method === 'PATCH')).toEqual([
+        ['PATCH', `/api/v1/computers/${laptop.id}`, { silentAfterDays: 7 }],
+    ]);
+});
+
+test('a partial retry sends only unsaved changes, including a reset to the default', async () => {
+    const other = { ...laptop, id: 'other', name: 'desktop' };
+    let fail = true;
+    answers.mockImplementation((method, address) => {
+        if (method === 'GET') return json({ data: address.endsWith('/alerts') ? alerts : [laptop, other] });
+        return fail && address.endsWith('/other') ? json({}, 500) : done();
+    });
+    render(<Alerts />);
+    fireEvent.change(await screen.findByLabelText('sams-laptop'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('desktop'), { target: { value: '7' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText<HTMLSelectElement>('sams-laptop').value).toBe('');
+    expect(screen.getByText(/Unsaved: desktop/)).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(answers.mock.calls.slice(2)).toEqual([
+        ['PATCH', `/api/v1/computers/${laptop.id}`, { silentAfterDays: null }],
+        ['PATCH', '/api/v1/computers/other', { silentAfterDays: 7 }],
+        ['PATCH', '/api/v1/computers/other', { silentAfterDays: 7 }],
+    ]);
 });

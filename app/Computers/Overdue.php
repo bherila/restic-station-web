@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Computers;
+
+use App\Models\Computer;
+use App\Models\Run;
+use Carbon\CarbonImmutable;
+
+/**
+ * Observe at check-in, never infer missed work merely from time passing on the server.
+ * Keep only the current inventory. The alert scanner owns any unresolved notifications.
+ */
+final class Overdue
+{
+    private const int GRACE_SECONDS = 7200;
+
+    public static function observe(Computer $computer, bool $continuous): array
+    {
+        if ($computer->partial_configuration || $computer->more_runs || $computer->next_contact_by === null
+            || abs($computer->clock_ahead_seconds) > 600) {
+            return [];
+        }
+
+        // One query even for a computer with hundreds of sets. Arrival order, like the alert scanner.
+        $latest = Run::selectRaw('max(id)')->where('computer_id', $computer->id)
+            ->whereIn('kind', ['backup', 'copy'])->where('status', 'success')
+            ->groupBy('set_id', 'destination_id', 'kind');
+        $successes = Run::whereIn('id', $latest)->get()
+            ->keyBy(fn (Run $run) => "$run->kind $run->set_id $run->destination_id");
+
+        $previous = $continuous ? $computer->work : [];
+        $now = $computer->last_seen_at->getTimestamp();
+        $sent = $now + $computer->clock_ahead_seconds;
+        $work = [];
+        foreach ($computer->sets as $set) {
+            if (! in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true)) {
+                continue;
+            }
+            $primaries = array_filter($set['destinations'], fn ($d) => $d['primary']);
+            if (count($primaries) !== 1) {
+                continue;
+            }
+            $id = strtolower($set['id']);
+            $primary = $successes->get("backup $id ".strtolower(reset($primaries)['id']));
+            $due = isset($set['nextDue']) ? CarbonImmutable::parse($set['nextDue'])->getTimestamp() : null;
+            foreach ($set['destinations'] as $destination) {
+                $kind = $destination['primary'] ? 'backup' : 'copy';
+                $key = "$kind $id ".strtolower($destination['id']);
+                $last = $successes->get($key);
+                $before = $previous[$key] ?? null;
+                if (($before['successId'] ?? null) !== $last?->id) {
+                    $before = null;
+                }
+
+                $missing = $destination['primary']
+                    ? (($due !== null && $due <= $sent && ($last === null || $last->started_at->timestamp < $due))
+                        || ($last === null && ($set['firstBackupOverdue'] ?? false)))
+                    : (($destination['reachable'] ?? null) === false && $primary?->trigger === 'scheduled'
+                        && $primary->started_at->timestamp <= $sent && $primary->id > ($last?->id ?? 0));
+
+                // A long-running backup isn't a missed backup. A mirror may stay offline through
+                // several backups, but no new problem is announced while a run is in progress.
+                if ($set['running'] && $destination['primary']) {
+                    $missing = false;
+                }
+                $since = $missing ? ($before['since'] ?? $now) : null;
+                $first = $missing ? ($before['firstPrimary'] ?? $primary?->id) : null;
+                $work[$key] = [
+                    'since' => $since, 'firstPrimary' => $first,
+                    'successId' => $last?->id, 'lastSuccessAt' => $last?->started_at->toIso8601ZuluString(),
+                    'late' => ! $set['running'] && $since !== null && $now - $since >= self::GRACE_SECONDS
+                        && ($destination['primary'] || $primary->id !== $first),
+                ];
+            }
+        }
+
+        return $work;
+    }
+
+    public function __construct(private readonly array $work) {}
+
+    /** @return list<array<string, mixed>> */
+    public function summary(array $set): array
+    {
+        $late = [];
+        $work = $this->work;
+        foreach ($set['destinations'] as $destination) {
+            $kind = $destination['primary'] ? 'backup' : 'copy';
+            $key = $kind.' '.strtolower($set['id'].' '.$destination['id']);
+            if ($work[$key]['late'] ?? false) {
+                $late[] = ['kind' => $kind, 'destination' => $destination['label'], 'lastSuccessAt' => $work[$key]['lastSuccessAt']];
+            }
+        }
+
+        return $late;
+    }
+}

@@ -51,7 +51,8 @@ const emailProblems = {
 
 function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[] }) {
     const [choices, setChoices] = useState<Choices>(alerts.choices);
-    // Only the ones that were changed here.
+    const [savedChoices, setSavedChoices] = useState(alerts.choices);
+    const [saved, setSaved] = useState(() => Object.fromEntries(computers.map((c) => [c.id, c.silentAfterDays])));
     const [own, setOwn] = useState<Record<string, Days | null>>({});
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState('');
@@ -77,9 +78,14 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
     }
 
     async function save() {
-        await api('put', '/alerts', { body: choices });
+        if (Object.entries(choices).some(([key, value]) => savedChoices[key as keyof Choices] !== value)) {
+            await api('put', '/alerts', { body: choices });
+            setSavedChoices(choices);
+        }
         for (const [id, silentAfterDays] of Object.entries(own)) {
+            if (saved[id] === silentAfterDays) continue;
             await api('patch', '/computers/{id}', { path: { id }, body: { silentAfterDays } });
+            setSaved((previous) => ({ ...previous, [id]: silentAfterDays }));
         }
 
         return 'Saved.';
@@ -94,14 +100,16 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
 
     const connected = computers.filter((computer) => computer.state !== 'disconnected');
 
+    const unsaved = connected.filter(({ id }) => id in own && own[id] !== saved[id]);
+
     return (
         <form className="mt-6 flex max-w-2xl flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(save); }}>
             {emailProblem && <p role="alert" className={`${card} font-semibold text-red-800`}>{emailProblems[emailProblem]}</p>}
             <fieldset className={card} disabled={busy}>
                 <legend className="float-left mb-3 w-full font-semibold">Email me when</legend>
                 <div className="clear-both">
-                    <Choice checked={choices.backupFailed} change={(backupFailed) => choose({ backupFailed })} title="A backup fails twice in a row">
-                        One failure is often just a sleeping disk or a lost connection. This includes copies to a second destination, but not one that is offline.
+                    <Choice checked={choices.backupFailed} change={(backupFailed) => choose({ backupFailed })} title="A backup fails twice in a row or is overdue">
+                        Includes a missed schedule while the computer keeps reporting, and copies skipped because a destination stays offline through repeated backups.
                     </Choice>
                     <Choice checked={choices.silent} change={(silent) => choose({ silent })} title="A computer goes silent">
                         No contact for longer than the time below. A computer that is switched off can’t tell you itself.
@@ -112,9 +120,9 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 </div>
             </fieldset>
             <fieldset className={`${card} flex flex-col gap-4`} disabled={busy}>
-                <legend className="sr-only">When a computer counts as silent</legend>
+                <legend className="sr-only">When to email about silence</legend>
                 <label className="flex flex-col gap-1 font-medium">
-                    A computer counts as silent after
+                    Email me about silence after
                     <select className={select} value={choices.silentAfterDays} onChange={(event) => choose({ silentAfterDays: Number(event.target.value) as Days })}>
                         {days.map((count) => <option key={count} value={count}>{daysText(count)}</option>)}
                     </select>
@@ -151,7 +159,9 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 </button>
             </div>
             <p role="status" className="empty:hidden">{done}</p>
-            {problem && <p role="alert" className="text-red-800">{problem}</p>}
+            {problem && <p role="alert" className="text-red-800">{problem}
+                {unsaved.length > 0 && <span className="block break-words">Unsaved: {unsaved.map(({ name }) => name).join(', ')}</span>}
+            </p>}
         </form>
     );
 }

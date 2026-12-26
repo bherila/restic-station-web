@@ -7,6 +7,7 @@ use App\Models\Run;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
@@ -46,6 +47,8 @@ final class CheckInTest extends TestCase
             'platform' => 'linux',
             'version' => '0.1.7',
             'state' => 'connected',
+            'moreRuns' => false,
+            'partialConfiguration' => false,
             'silentAfterDays' => null,
             'connectedAt' => '2026-03-01T12:00:00Z',
             'lastSeenAt' => '2026-03-01T12:00:00Z',
@@ -55,6 +58,7 @@ final class CheckInTest extends TestCase
                 'name' => 'Documents',
                 'needsAttention' => false,
                 'running' => false,
+                'overdue' => [],
                 'lastBackup' => ['status' => 'success', 'startedAt' => '2026-03-01T09:30:00Z', 'problem' => null],
             ]],
         ]]]);
@@ -205,10 +209,48 @@ final class CheckInTest extends TestCase
         $this->assertSame('new', $this->computer->state());
         $this->checkIn();
 
-        $this->travel(3 * 24)->hours();
+        $this->travel(59)->minutes();
         $this->assertSame('connected', $this->computer->refresh()->state());
-        $this->travel(61)->minutes();
+        $this->travel(2)->minutes();
+        $this->computer->update(['silent_after_days' => 30]);
         $this->assertSame('silent', $this->computer->refresh()->state());
+    }
+
+    public function test_late_reports_are_distinct_from_history_still_in_flight(): void
+    {
+        $this->checkIn();
+        $this->travel(2)->hours();
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.state', 'silent');
+        foreach ([true, false] as $pending) {
+            $this->checkIn(['moreRuns' => $pending])->assertNoContent();
+            $response = $this->asOwner()->getJson('/api/v1/computers')
+                ->assertJsonPath('data.0.state', 'connected')->assertJsonPath('data.0.moreRuns', $pending);
+            $this->assertDescribed($response, 'get', '/api/v1/computers');
+        }
+    }
+
+    public function test_incomplete_inventory_and_incomplete_history_are_independent(): void
+    {
+        $set = self::report()['sets'][0];
+        $atLimit = array_fill(0, 200, $set);
+        foreach ($atLimit as &$item) {
+            $item['id'] = (string) Str::uuid();
+        }
+        unset($item);
+        $this->checkIn(['sets' => [...$atLimit, $set]])->assertUnprocessable();
+        foreach ([
+            [['sets' => $atLimit], true],
+            [['sets' => $atLimit, 'partialConfiguration' => false], false],
+            [['sets' => [[...$set, 'destinations' => array_fill(0, 50, $set['destinations'][0])]]], true],
+            [['sets' => [[...$set, 'destinations' => array_fill(0, 10, $set['destinations'][0])]]], true],
+            [['sets' => null, 'partialConfiguration' => false], true],
+            [['partialConfiguration' => true], true],
+            [['moreRuns' => true], false],
+        ] as [$changes, $partial]) {
+            $this->checkIn($changes)->assertNoContent();
+            $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.partialConfiguration', $partial);
+        }
+        $this->checkIn(['partialConfiguration' => 1])->assertUnprocessable();
     }
 
     public function test_nobody_reaches_another_persons_computer(): void
