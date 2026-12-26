@@ -359,7 +359,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, moreRuns, needsAttention, sets]
+      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, needsAttention, sets]
       properties:
         id:
           type: string
@@ -383,6 +383,9 @@ components:
         connectedAt:
           type: string
           format: date-time
+        partialConfiguration:
+          type: boolean
+          description: Some sets or destinations may be missing. Omission does not imply removal.
         moreRuns:
           type: boolean
           description: Newer runs are still arriving. The last backup is historical only.

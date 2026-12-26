@@ -103,6 +103,7 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
             <h2 className="font-semibold break-words">{computer.name}</h2>
             <p className="text-sm text-stone-600">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-red-800' : ''}`}>{contact(computer)}</p>
+            {computer.partialConfiguration && <p className="mt-3 font-semibold">Some backup sets or destinations may be missing from this report.</p>}
             {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
                 <p className="mt-3 font-semibold text-red-800">Something on this computer needs attention. Open Restic Station there to see what.</p>
@@ -111,7 +112,7 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
                 {computer.sets.map((set) => (
                     <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
                         <span className="min-w-0 wrap-anywhere">{set.name}</span>
-                        <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns} />
+                        <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration} />
                     </li>
                 ))}
             </ul>

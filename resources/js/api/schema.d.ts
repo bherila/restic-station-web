@@ -226,6 +226,8 @@ export interface components {
             silentAfterDays: number | null;
             /** Format: date-time */
             connectedAt: string;
+            /** @description Some sets or destinations may be missing. Omission does not imply removal. */
+            partialConfiguration: boolean;
             /** @description Newer runs are still arriving. The last backup is historical only. */
             moreRuns: boolean;
             /** Format: date-time */

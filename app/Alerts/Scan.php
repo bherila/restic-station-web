@@ -32,7 +32,17 @@ final class Scan
 
             // Disconnected, no longer backed up there, or not something its owner wants to hear about.
             // That isn't solved, so nobody is told that it is.
-            $known->diffKeys($findings)->each->delete();
+            foreach ($known->diffKeys($findings) as $alert) {
+                if ($computer->disconnected_at === null && $computer->partial_configuration && match ($alert->kind) {
+                    Alert::BACKUP, Alert::COPY => $computer->user->alert_backup_failed,
+                    Alert::DAMAGED => $computer->user->alert_damaged,
+                    default => false,
+                }) {
+                    // Its set or destination may simply have been omitted.
+                    continue;
+                }
+                $alert->delete();
+            }
 
             foreach ($findings as $key => $finding) {
                 $this->note($computer, $finding, $known->get($key));

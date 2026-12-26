@@ -297,6 +297,13 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/Run'
+        partialConfiguration:
+          type: boolean
+          description: |
+            True if any backup sets or destinations were omitted, including to fit the byte limit.
+            False explicitly confirms a complete inventory. With older senders, a list that reaches
+            either item limit is treated as incomplete. Null sets always mean unknown configuration.
+            This is independent of moreRuns.
         moreRuns:
           type: boolean
           default: false

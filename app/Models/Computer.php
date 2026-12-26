@@ -32,6 +32,7 @@ class Computer extends Model
             'disconnected_at' => 'immutable_datetime',
             'needs_attention' => 'boolean',
             'silent_after_days' => 'integer',
+            'partial_configuration' => 'boolean',
             'more_runs' => 'boolean',
             'sets' => 'array',
         ];

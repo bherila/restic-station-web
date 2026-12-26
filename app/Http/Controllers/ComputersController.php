@@ -26,6 +26,7 @@ final class ComputersController
             'state' => $computer->state(),
             'silentAfterDays' => $computer->silent_after_days,
             'connectedAt' => $computer->created_at->toIso8601ZuluString(),
+            'partialConfiguration' => (bool) $computer->partial_configuration,
             'moreRuns' => (bool) $computer->more_runs,
             'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
             'needsAttention' => (bool) $computer->needs_attention,

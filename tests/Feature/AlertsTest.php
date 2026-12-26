@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Alerts\Scan;
 use App\Mail\AlertsMail;
 use App\Mail\TestMail;
 use App\Models\Alert;
@@ -358,6 +359,39 @@ final class AlertsTest extends TestCase
         $this->report();
         $this->assertCount(1, $this->news());
         $this->asOwner()->deleteJson('/api/v1/computers/'.$this->computer->id)->assertNoContent();
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    public function test_incomplete_configuration_keeps_pending_and_notified_alerts_until_there_is_evidence(): void
+    {
+        $this->report(['failed'], ['failed'], ['failed', 'repository_errors', 'check']);
+        $scan = fn () => app(Scan::class)->computer($this->computer->id, true);
+        $scan();
+        $this->assertDatabaseCount('alerts', 2);
+        $original = $this->computer->refresh()->sets;
+        $this->sets = [];
+        $this->more = ['partialConfiguration' => true];
+        $this->report();
+        $scan();
+        $this->assertSame(2, Alert::whereNull('mailed_at')->count());
+
+        $this->sets = $original;
+        $this->report();
+        $this->assertCount(2, $this->news());
+        $this->sets[0]['destinations'] = [$original[0]['destinations'][1]];
+        $this->report(['failed', null, 'copy', self::CLOUD], ['failed', null, 'copy', self::CLOUD]);
+        $this->assertCount(1, $this->news());
+        $this->assertDatabaseCount('alerts', 3);
+
+        $this->sets = $original;
+        $this->more = ['partialConfiguration' => false];
+        $this->report();
+        $this->assertSame([], $this->news());
+        $this->report(['success'], ['success', null, 'check']);
+        $this->assertCount(2, $this->news());
+        $this->sets = [];
+        $this->report();
         $this->assertSame([], $this->news());
         $this->assertDatabaseCount('alerts', 0);
     }

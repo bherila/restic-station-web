@@ -14,7 +14,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false,
     silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
@@ -221,4 +221,10 @@ test('a stuck refresh expires before the next poll', async () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.queryByText(laptop.name)).toBeNull();
+});
+
+test('a partial inventory warns that a set can be missing', async () => {
+    await showComputers({ ...laptop, partialConfiguration: true, sets: [set({})] });
+    expect(screen.getByText(/Some backup sets or destinations may be missing/)).toBeTruthy();
+    expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
 });

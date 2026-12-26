@@ -7,6 +7,7 @@ use App\Models\Run;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
@@ -47,6 +48,7 @@ final class CheckInTest extends TestCase
             'version' => '0.1.7',
             'state' => 'connected',
             'moreRuns' => false,
+            'partialConfiguration' => false,
             'silentAfterDays' => null,
             'connectedAt' => '2026-03-01T12:00:00Z',
             'lastSeenAt' => '2026-03-01T12:00:00Z',
@@ -224,6 +226,29 @@ final class CheckInTest extends TestCase
                 ->assertJsonPath('data.0.state', 'connected')->assertJsonPath('data.0.moreRuns', $pending);
             $this->assertDescribed($response, 'get', '/api/v1/computers');
         }
+    }
+
+    public function test_incomplete_inventory_and_incomplete_history_are_independent(): void
+    {
+        $set = self::report()['sets'][0];
+        $atLimit = array_fill(0, 200, $set);
+        foreach ($atLimit as &$item) {
+            $item['id'] = (string) Str::uuid();
+        }
+        unset($item);
+        $this->checkIn(['sets' => [...$atLimit, $set]])->assertUnprocessable();
+        foreach ([
+            [['sets' => $atLimit], true],
+            [['sets' => $atLimit, 'partialConfiguration' => false], false],
+            [['sets' => [[...$set, 'destinations' => array_fill(0, 50, $set['destinations'][0])]]], true],
+            [['sets' => null, 'partialConfiguration' => false], true],
+            [['partialConfiguration' => true], true],
+            [['moreRuns' => true], false],
+        ] as [$changes, $partial]) {
+            $this->checkIn($changes)->assertNoContent();
+            $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.partialConfiguration', $partial);
+        }
+        $this->checkIn(['partialConfiguration' => 1])->assertUnprocessable();
     }
 
     public function test_nobody_reaches_another_persons_computer(): void
