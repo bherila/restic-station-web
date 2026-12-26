@@ -19,7 +19,7 @@ const laptop: Computer = {
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
 const set = (changes: Partial<Computer['sets'][number]>): Computer['sets'][number] => ({
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false, overdue: [],
     lastBackup: { status: 'success', startedAt: hoursAgo(2), problem: null }, ...changes,
 });
 const connection: Connection = {
@@ -226,5 +226,15 @@ test('a stuck refresh expires before the next poll', async () => {
 test('a partial inventory warns that a set can be missing', async () => {
     await showComputers({ ...laptop, partialConfiguration: true, sets: [set({})] });
     expect(screen.getByText(/Some backup sets or destinations may be missing/)).toBeTruthy();
+    expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
+});
+
+test('overdue work shows the last success and identifies the affected mirror', async () => {
+    await showComputers({ ...laptop, sets: [set({ overdue: [
+        { kind: 'copy', destination: 'Spare', lastSuccessAt: hoursAgo(48) },
+        { kind: 'backup', destination: 'Office', lastSuccessAt: null },
+    ] })] });
+    expect(screen.getByText(/Copy to Spare is overdue. Last success 2 days ago/)).toBeTruthy();
+    expect(screen.getByText(/Backup to Office is overdue. No success reported/)).toBeTruthy();
     expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
 });

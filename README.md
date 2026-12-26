@@ -133,6 +133,7 @@ Otherwise all computers and people share one limit on how often they may try thi
 Someone gets an email when, on one of their computers:
 
 - a backup, or its copy to another destination, fails twice in a row,
+- a computer keeps reporting a missed backup or a mirror stays offline through repeated scheduled backups,
 - there was no contact for 3 days longer than the computer said there would be, or
 - a check finds errors in a repository.
 
@@ -140,8 +141,20 @@ They get one email when a problem starts and one when it's solved. A problem tha
 for example because the backup set is gone, ends without an email. Each person chooses under **Alerts**
 what to hear about and how long a computer may be silent, also for a single computer.
 
-Two things don't cause an email yet: a computer that is in contact but has stopped making backups, and a
-second destination that is offline, because Restic Station then skips the copy.
+The Computers page marks a report stale as soon as the promised contact is missed (after a day if
+no time was promised). The email delay does not extend the life of that report. A report that omits
+sets or destinations cannot retire their alerts. Older clients at either inventory limit are treated
+as incomplete unless they explicitly confirm the list is complete.
+
+The backup email choice includes overdue work. The computer must keep reporting on time for at least
+two hours while the work is missing. A backup needs a missed due time or the computer's explicit
+first-backup warning. A mirror needs reports of two different successful scheduled primary backups
+while it is unreachable. A fresh contact or a changed due date alone cannot produce a recovery email.
+A new successful backup or copy at that destination can.
+
+Missing schedules, partial reports, pending history and clocks more than ten minutes out prevent
+new overdue alerts. The server cannot infer that an older computer has missed its first backup if it
+reports neither a due time nor a first-backup warning.
 
 On the server:
 

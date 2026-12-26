@@ -40,7 +40,7 @@ test('shows what is chosen, and saves only what was changed for a computer', asy
     expect(screen.queryByLabelText('gone')).toBeNull();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /A backup fails twice/ }));
-    fireEvent.change(screen.getByLabelText('A computer counts as silent after'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Email me about silence after'), { target: { value: '7' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved.');
     expect(answers.mock.calls.slice(2)).toEqual([
@@ -109,7 +109,7 @@ test('saving defaults leaves previously saved overrides alone', async () => {
     await screen.findByText('Saved.');
     expect(select.value).toBe('7');
 
-    fireEvent.change(screen.getByLabelText('A computer counts as silent after'), { target: { value: '14' } });
+    fireEvent.change(screen.getByLabelText('Email me about silence after'), { target: { value: '14' } });
     fireEvent.click(screen.getByText('Save'));
     await screen.findByText('Saved.');
     expect(answers.mock.calls.filter(([method]) => method === 'PATCH')).toEqual([

@@ -21,7 +21,7 @@ try {
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
                 name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
-                    id: status, name, lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
+                    id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                 })),
             }] } });
             if (path.startsWith('/assets/')) return route.fulfill({ path: root + path.slice(1) });

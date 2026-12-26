@@ -34,7 +34,7 @@ final class Scan
             // That isn't solved, so nobody is told that it is.
             foreach ($known->diffKeys($findings) as $alert) {
                 if ($computer->disconnected_at === null && $computer->partial_configuration && match ($alert->kind) {
-                    Alert::BACKUP, Alert::COPY => $computer->user->alert_backup_failed,
+                    Alert::BACKUP, Alert::COPY, Alert::LATE_BACKUP, Alert::LATE_COPY => $computer->user->alert_backup_failed,
                     Alert::DAMAGED => $computer->user->alert_damaged,
                     default => false,
                 }) {
@@ -54,10 +54,11 @@ final class Scan
     {
         if ($finding->wrong === true) {
             // It can come back before anyone was told that it had ended.
+            $details = ['problem' => $finding->problem, 'success_id' => $finding->successId, 'success_at' => $finding->lastSuccessAt];
             $alert === null ? $computer->alerts()->create([
                 'kind' => $finding->kind, 'set_id' => $finding->setId, 'destination_id' => $finding->destinationId,
-                'problem' => $finding->problem,
-            ]) : $alert->update(['solved_at' => null, 'problem' => $finding->problem]);
+                ...$details,
+            ]) : $alert->update(['solved_at' => null, ...$details]);
         } elseif ($finding->wrong === false && $alert !== null) {
             // Nothing to say about a problem that nobody heard of.
             $alert->mailed_at === null ? $alert->delete() : $alert->update(['solved_at' => $alert->solved_at ?? now()]);
@@ -78,11 +79,25 @@ final class Scan
         if ($owner->alert_silent) {
             yield $this->silence($computer, $known, $silenceCounts);
         }
+        $work = $computer->work;
         foreach ($computer->sets ?? [] as $set) {
             foreach ($set['destinations'] as $destination) {
                 $where = [strtolower($set['id']), strtolower($destination['id'])];
                 if ($owner->alert_backup_failed) {
-                    yield $this->backups($computer, $known, $destination['primary'] ? Alert::BACKUP : Alert::COPY, ...$where);
+                    $kind = $destination['primary'] ? Alert::BACKUP : Alert::COPY;
+                    yield $this->backups($computer, $known, $kind, ...$where);
+
+                    $late = $destination['primary'] ? Alert::LATE_BACKUP : Alert::LATE_COPY;
+                    $evidence = $work[$kind.' '.implode(' ', $where)] ?? null;
+                    $previous = $known->get((new Finding($late, null, ...$where))->key());
+                    $wrong = match (true) {
+                        $evidence === null || $computer->state() !== 'connected' => null,
+                        $evidence['late'] => true,
+                        $previous !== null && ($evidence['successId'] ?? 0) > ($previous->success_id ?? 0) => false,
+                        default => null,
+                    };
+                    yield new Finding($late, $wrong, $where[0], $where[1], null,
+                        $evidence['successId'] ?? null, $evidence['lastSuccessAt'] ?? null);
                 }
                 if ($owner->alert_damaged) {
                     yield $this->checks($computer, ...$where);

@@ -57,8 +57,11 @@ final class AlertsMail extends PlainMail
         [$computer, $set, $destination] = self::names($alert);
         $reason = self::REASONS[$alert->problem] ?? 'Open Restic Station on that computer to see why.';
         $seen = $alert->computer->last_seen_at;
+        $last = $alert->success_at === null ? 'No success reported.' : 'Last success on '.self::date($alert->success_at).'.';
 
         return match ($alert->kind) {
+            Alert::LATE_BACKUP => ["$computer: “{$set}” is overdue", "Backup to $destination is overdue. $last Check the backup schedule on this computer."],
+            Alert::LATE_COPY => ["$computer: “{$set}” has an overdue copy", "Copy to $destination is overdue. $last The destination was unreachable through multiple scheduled backups."],
             Alert::BACKUP => ["$computer: “{$set}” isn’t being backed up", "Two backups in a row to $destination failed. $reason"],
             Alert::COPY => ["$computer: “{$set}” isn’t being copied to $destination", "Two copies in a row failed. $reason"],
             Alert::DAMAGED => ["$computer: a check found a problem in the backups of “{$set}”",
@@ -77,8 +80,8 @@ final class AlertsMail extends PlainMail
         [$computer, $set, $destination] = self::names($alert);
 
         return match ($alert->kind) {
-            Alert::BACKUP => ["Solved: $computer backs up “{$set}” again", ''],
-            Alert::COPY => ["Solved: $computer copies “{$set}” to $destination again", ''],
+            Alert::LATE_BACKUP, Alert::BACKUP => ["Solved: $computer backs up “{$set}” again", ''],
+            Alert::LATE_COPY, Alert::COPY => ["Solved: $computer copies “{$set}” to $destination again", ''],
             Alert::DAMAGED => ["Solved: the last check of “{$set}” on $computer found no errors", "It checked the repository at $destination."],
             default => ["Solved: $computer is in contact again", 'This only means that it reports again. The page below shows how its backups are doing.'],
         };

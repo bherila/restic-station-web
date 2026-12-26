@@ -241,6 +241,14 @@ export interface components {
                 /** @description What the computer itself said at its last check-in */
                 needsAttention: boolean;
                 running: boolean;
+                /** @description Work still missing after repeated contacts, independent of email preferences. */
+                overdue: {
+                    /** @enum {string} */
+                    kind: "backup" | "copy";
+                    destination: string;
+                    /** Format: date-time */
+                    lastSuccessAt: string | null;
+                }[];
                 lastBackup: {
                     /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
                     status: string;

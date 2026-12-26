@@ -396,6 +396,108 @@ final class AlertsTest extends TestCase
         $this->assertDatabaseCount('alerts', 0);
     }
 
+    public function test_fresh_contact_with_missed_work_alerts_once_until_a_real_success(): void
+    {
+        $this->report(['success']);
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['nextDue'] = '2026-03-01T11:00:00Z';
+        $this->more = ['needsAttention' => true];
+        $this->report();
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->hour();
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Backup to Office is overdue');
+        $this->assertMailSays('Last success on 1 March 2026 at 09:30 UTC');
+        $this->assertSame([], $this->news());
+        $response = $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.sets.0.overdue', [
+            ['kind' => 'backup', 'destination' => 'Office', 'lastSuccessAt' => '2026-03-01T09:30:00Z'],
+        ]);
+        $this->assertDescribed($response, 'get', '/api/v1/computers');
+
+        $this->sets[0]['nextDue'] = '2026-03-02T11:00:00Z';
+        $this->report(['failed']);
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 1);
+        $this->hour(['success']);
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Solved:');
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    public function test_only_a_new_copy_clears_an_offline_mirror_overdue_after_two_backups(): void
+    {
+        $this->report();
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['destinations'][1]['reachable'] = false;
+        $this->report(['success']);
+        $this->hour();
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->hour(['success']);
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Copy to Cloud is overdue');
+        $this->assertMailSays('No success reported');
+        $this->sets[0]['destinations'][1]['reachable'] = true;
+        $this->hour(['success']);
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 1);
+        $this->hour(['success', null, 'copy', self::CLOUD]);
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Solved:');
+        $this->assertSame([], $this->news());
+    }
+
+    public function test_no_overdue_alarm_on_weak_evidence_or_after_sleep(): void
+    {
+        $this->report();
+        $set = $this->computer->refresh()->sets[0];
+        $late = [...$set, 'nextDue' => '2026-03-01T10:00:00Z'];
+        foreach ([
+            [$set, []],
+            [[...$late, 'schedule' => ['kind' => 'manual']], []],
+            [[...$late, 'schedule' => ['kind' => 'paused']], []],
+            [[...$late, 'running' => true], []],
+            [$late, ['moreRuns' => true]],
+            [$late, ['partialConfiguration' => true]],
+            [$late, ['sets' => null]],
+            [$late, ['sentAt' => '2050-03-01T12:00:00Z']],
+        ] as [$example, $changes]) {
+            $this->sets = [$example];
+            $this->more = $changes;
+            for ($i = 0; $i < 3; $i++) {
+                $this->wait(1);
+                $this->more = $changes + ['sentAt' => now()->toIso8601ZuluString()];
+                $this->report();
+            }
+            $this->assertSame([], $this->news());
+        }
+
+        $this->sets = [[...$set, 'firstBackupOverdue' => true]];
+        $this->hour();
+        $this->wait(12);
+        $this->assertSame([], $this->news());
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->hour();
+        $this->hour();
+        $this->assertCount(1, $this->news());
+        $this->sets = [];
+        $this->report();
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    /** @param  array<int, string|null>  ...$runs */
+    private function hour(array ...$runs): void
+    {
+        $this->wait(1);
+        $this->startedAt = now()->toIso8601ZuluString();
+        $this->more = ['sentAt' => $this->startedAt];
+        $this->report(...$runs);
+    }
+
     public function test_an_email_that_fails_is_tried_again_and_nothing_is_lost(): void
     {
         Exceptions::fake();

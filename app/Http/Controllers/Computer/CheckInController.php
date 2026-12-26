@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Computer;
 
+use App\Computers\Overdue;
 use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
 use App\Models\Computer;
@@ -56,6 +57,7 @@ final class CheckInController
             'sets.*.schedule.weekday' => $count,
             'sets.*.needsAttention' => ['required', 'boolean:strict'],
             'sets.*.running' => ['required', 'boolean:strict'],
+            'sets.*.firstBackupOverdue' => ['boolean:strict'],
             'sets.*.nextDue' => ['nullable', ...$time],
             'sets.*.destinations' => ['present', 'array'],
             'sets.*.destinations.*.id' => ['required', 'uuid'],
@@ -90,7 +92,8 @@ final class CheckInController
             $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
             abort_if($computer?->key_hash === null, ComputerKey::notConnected());
 
-            $computer->update([
+            $continuous = $computer->last_seen_at !== null && $computer->next_contact_by?->gte(now()->startOfSecond());
+            $computer->fill([
                 'name' => Text::name($report['name']),
                 'platform' => $report['platform'],
                 'version' => Text::name($report['version'], 50),
@@ -112,6 +115,8 @@ final class CheckInController
                 ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
                     'files_changed', 'bytes_added', 'problem', 'updated_at'],
             );
+            $computer->work = Overdue::observe($computer, $continuous);
+            $computer->save();
         });
 
         return response()->noContent();

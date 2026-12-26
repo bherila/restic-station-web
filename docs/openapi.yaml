@@ -401,7 +401,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, needsAttention, running, lastBackup]
+            required: [id, name, needsAttention, running, lastBackup, overdue]
             properties:
               id:
                 type: string
@@ -413,6 +413,23 @@ components:
                 description: What the computer itself said at its last check-in
               running:
                 type: boolean
+              overdue:
+                type: array
+                description: Work still missing after repeated contacts, independent of email preferences.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [kind, destination, lastSuccessAt]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [backup, copy]
+                    destination:
+                      type: string
+                    lastSuccessAt:
+                      type: string
+                      format: date-time
+                      nullable: true
               lastBackup:
                 type: object
                 nullable: true

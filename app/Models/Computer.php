@@ -35,6 +35,7 @@ class Computer extends Model
             'partial_configuration' => 'boolean',
             'more_runs' => 'boolean',
             'sets' => 'array',
+            'work' => 'array',
         ];
     }
 

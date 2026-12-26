@@ -340,6 +340,9 @@ components:
           type: boolean
         running:
           type: boolean
+        firstBackupOverdue:
+          type: boolean
+          description: The first scheduled backup has not run within the computer's initial grace period.
         nextDue:
           type: string
           format: date-time

@@ -12,6 +12,8 @@ final readonly class Finding
         public string $setId = '',
         public string $destinationId = '',
         public ?string $problem = null,
+        public ?int $successId = null,
+        public ?string $lastSuccessAt = null,
     ) {}
 
     public function key(): string

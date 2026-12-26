@@ -112,7 +112,12 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
                 {computer.sets.map((set) => (
                     <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
                         <span className="min-w-0 wrap-anywhere">{set.name}</span>
-                        <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration} />
+                        <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length} />
+                        {set.overdue.map(({ kind, destination, lastSuccessAt }, index) => (
+                            <p key={index} className="mt-1 w-full font-semibold wrap-anywhere text-red-800">
+                                {kind === 'backup' ? 'Backup' : 'Copy'} to {destination} is overdue. {lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.
+                            </p>
+                        ))}
                     </li>
                 ))}
             </ul>
