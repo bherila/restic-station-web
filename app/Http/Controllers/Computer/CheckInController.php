@@ -103,7 +103,7 @@ final class CheckInController
                 'clock_ahead_seconds' => CarbonImmutable::parse($report['sentAt'])->getTimestamp() - now()->getTimestamp(),
                 'needs_attention' => $report['needsAttention'] || $sets === null,
                 'partial_configuration' => $sets === null || ($report['partialConfiguration'] ?? (
-                    count($sets) === 200 || array_any($sets, fn (array $set): bool => count($set['destinations']) === 50)
+                    count($sets) === 200 || array_any($sets, fn (array $set): bool => in_array(count($set['destinations']), [10, 50], true))
                 )),
                 'more_runs' => $report['moreRuns'] ?? false,
                 // Unknown now: the names stay, and nothing claims to be running.

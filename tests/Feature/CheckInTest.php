@@ -242,6 +242,7 @@ final class CheckInTest extends TestCase
             [['sets' => $atLimit], true],
             [['sets' => $atLimit, 'partialConfiguration' => false], false],
             [['sets' => [[...$set, 'destinations' => array_fill(0, 50, $set['destinations'][0])]]], true],
+            [['sets' => [[...$set, 'destinations' => array_fill(0, 10, $set['destinations'][0])]]], true],
             [['sets' => null, 'partialConfiguration' => false], true],
             [['partialConfiguration' => true], true],
             [['moreRuns' => true], false],

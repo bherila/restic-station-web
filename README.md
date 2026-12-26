@@ -143,8 +143,9 @@ what to hear about and how long a computer may be silent, also for a single comp
 
 The Computers page marks a report stale as soon as the promised contact is missed (after a day if
 no time was promised). The email delay does not extend the life of that report. A report that omits
-sets or destinations cannot retire their alerts. Older clients at either inventory limit are treated
-as incomplete unless they explicitly confirm the list is complete.
+sets or destinations cannot retire their alerts. A report at a known limit (200 sets, 50 destinations,
+or the older 10-destination fallback for oversized reports) counts as partial unless it explicitly
+confirms the list is complete.
 
 The backup email choice includes overdue work. The computer must keep reporting on time for at least
 two hours while the work is missing. A backup needs a missed due time or the computer's explicit

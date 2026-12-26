@@ -302,7 +302,7 @@ components:
           description: |
             True if any backup sets or destinations were omitted, including to fit the byte limit.
             False explicitly confirms a complete inventory. With older senders, a list that reaches
-            either item limit is treated as incomplete. Null sets always mean unknown configuration.
+            either item limit or the older 10-destination byte fallback is treated as incomplete. Null sets always mean unknown configuration.
             This is independent of moreRuns.
         moreRuns:
           type: boolean
