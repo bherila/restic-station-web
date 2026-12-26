@@ -21,21 +21,22 @@ final class Overdue
             return [];
         }
 
-        // One query even for a computer with hundreds of sets. Arrival order, like the alert scanner.
+        // A computer can correct its clock after sending a run dated years ahead. Exclude those
+        // runs before taking the latest id so an earlier, credible success still counts.
+        $sent = $computer->last_seen_at->addSeconds($computer->clock_ahead_seconds);
         $latest = Run::selectRaw('max(id)')->where('computer_id', $computer->id)
             ->whereIn('kind', ['backup', 'copy'])->where('status', 'success')
+            ->where('started_at', '<=', $sent)
             ->groupBy('set_id', 'destination_id', 'kind');
         $successes = Run::whereIn('id', $latest)->get()
             ->keyBy(fn (Run $run) => "$run->kind $run->set_id $run->destination_id");
 
         $previous = $continuous ? $computer->work : [];
         $now = $computer->last_seen_at->getTimestamp();
-        $sent = $now + $computer->clock_ahead_seconds;
         $work = [];
         foreach ($computer->sets as $set) {
-            if (! in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true)) {
-                continue;
-            }
+            // An inactive schedule cannot miss work, but a new success can still resolve an alert.
+            $scheduled = in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true);
             $primaries = array_filter($set['destinations'], fn ($d) => $d['primary']);
             if (count($primaries) !== 1) {
                 continue;
@@ -53,14 +54,14 @@ final class Overdue
                 }
 
                 $missing = $destination['primary']
-                    ? (($due !== null && $due <= $sent && ($last === null || $last->started_at->timestamp < $due))
+                    ? (($due !== null && $due <= $sent->timestamp && ($last === null || $last->started_at->timestamp < $due))
                         || ($last === null && ($set['firstBackupOverdue'] ?? false)))
                     : (($destination['reachable'] ?? null) === false && $primary?->trigger === 'scheduled'
-                        && $primary->started_at->timestamp <= $sent && $primary->id > ($last?->id ?? 0));
+                        && $primary->id > ($last?->id ?? 0));
 
                 // A long-running backup isn't a missed backup. A mirror may stay offline through
                 // several backups, but no new problem is announced while a run is in progress.
-                if ($set['running'] && $destination['primary']) {
+                if (! $scheduled || ($set['running'] && $destination['primary'])) {
                     $missing = false;
                 }
                 $since = $missing ? ($before['since'] ?? $now) : null;

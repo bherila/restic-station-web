@@ -449,6 +449,98 @@ final class AlertsTest extends TestCase
         $this->assertSame([], $this->news());
     }
 
+    public function test_manual_backup_can_recover_a_missed_schedule_but_a_schedule_change_cannot(): void
+    {
+        $this->report(['success']);
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['nextDue'] = '2026-03-01T11:00:00Z';
+        $this->report();
+        $this->hour();
+        $this->hour();
+        $this->assertCount(1, $this->news());
+
+        $this->sets[0]['schedule'] = ['kind' => 'manual'];
+        unset($this->sets[0]['nextDue']);
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 1);
+
+        $this->hour(['success', null, 'backup', self::OFFICE, 'manual']);
+        $this->assertSame(['Solved: sams-laptop backs up “Documents” again'], $this->news());
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    public function test_paused_mirror_needs_its_own_success_and_can_recover_without_resuming(): void
+    {
+        $this->report();
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['destinations'][1]['reachable'] = false;
+        $this->report(['success']);
+        $this->hour();
+        $this->hour(['success']);
+        $this->assertCount(1, $this->news());
+
+        $this->sets[0]['schedule'] = ['kind' => 'paused'];
+        $this->hour(['success', null, 'backup', self::OFFICE, 'manual']);
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 1);
+
+        $this->hour(['success', null, 'copy', self::CLOUD, 'manual']);
+        $this->assertSame(['Solved: sams-laptop copies “Documents” to Cloud again'], $this->news());
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    public function test_a_future_success_does_not_hide_a_missed_backup_after_clock_correction(): void
+    {
+        $this->report(['success']);
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['nextDue'] = '2026-03-01T11:00:00Z';
+
+        $this->startedAt = '2050-03-01T09:30:00Z';
+        $this->more = ['sentAt' => '2050-03-01T12:00:00Z'];
+        $this->report(['success']);
+        $this->assertSame([], $this->news());
+
+        $this->more = ['moreRuns' => true];
+        $this->report();
+        $this->hour();
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->hour();
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Last success on 1 March 2026 at 09:30 UTC');
+
+        // Another run from the same bad clock cannot stand in for a recovery either.
+        $this->startedAt = '2050-03-02T09:30:00Z';
+        $this->report(['success']);
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 1);
+
+        $this->hour(['success']);
+        $this->assertSame(['Solved: sams-laptop backs up “Documents” again'], $this->news());
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+    }
+
+    public function test_future_copy_and_backup_do_not_mask_an_offline_mirror(): void
+    {
+        $this->startedAt = '2050-03-01T09:30:00Z';
+        $this->report(['success'], ['success', null, 'copy', self::CLOUD]);
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['destinations'][1]['reachable'] = false;
+        $this->hour(['success']);
+        $this->hour();
+        // The latest received success need not be the latest one with a credible time.
+        $this->startedAt = '2050-03-02T09:30:00Z';
+        $this->report(['success', null, 'copy', self::CLOUD]);
+        $this->hour(['success']);
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Copy to Cloud is overdue');
+        $this->assertMailSays('No success reported');
+    }
+
     public function test_no_overdue_alarm_on_weak_evidence_or_after_sleep(): void
     {
         $this->report();
@@ -777,7 +869,7 @@ final class AlertsTest extends TestCase
             ]],
             'runs' => array_map(fn (array $run): array => [
                 'id' => 'run-'.++$this->run, 'groupId' => 'run', 'kind' => $run[2] ?? 'backup', 'setId' => self::SET,
-                'destinationId' => $run[3] ?? self::OFFICE, 'status' => $run[0], 'trigger' => 'scheduled',
+                'destinationId' => $run[3] ?? self::OFFICE, 'status' => $run[0], 'trigger' => $run[4] ?? 'scheduled',
                 'startedAt' => $this->startedAt, 'problem' => $run[1] ?? null,
             ], array_values($runs)),
             ...$this->more,
