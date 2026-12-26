@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -9,12 +9,12 @@ import { Computers } from './computers';
 
 vi.mock('../navigate', () => ({ leaveFor: vi.fn() }));
 
-const answers = vi.fn<(method: string, address: string, body?: unknown) => Response>();
+const answers = vi.fn<(method: string, address: string, body?: unknown) => Response | Promise<Response>>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected',
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false,
     silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
@@ -189,4 +189,36 @@ test('an unknown code and a lost session are explained', async () => {
     answers.mockImplementation(() => json({}, 401));
     fireEvent.click(screen.getByRole('button', { name: 'Find computer' }));
     await waitFor(() => expect(leaveFor).toHaveBeenCalledWith('/sign-in'));
+});
+
+test('a history in transit never claims success or a live backup', async () => {
+    await showComputers({ ...laptop, moreRuns: true, sets: [set({ running: true })] });
+    expect(screen.getByText(/History is still arriving/)).toBeTruthy();
+    const status = screen.getByText('Documents').nextElementSibling!;
+    expect(status.querySelector('svg')).toBeNull();
+    expect(status.textContent).not.toContain('Backing up now');
+});
+
+test.each([true, false])('a delayed refresh cannot undo a newer answer, old success %s', async (oldSuccess) => {
+    await showComputers(laptop);
+    let finish!: (response: Response) => void;
+    answers.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    fireEvent(document, new Event('visibilitychange'));
+    answers.mockImplementation(() => oldSuccess ? json({}, 500) : json({ data: [{ ...laptop, state: 'silent' }] }));
+    fireEvent(document, new Event('visibilitychange'));
+    if (oldSuccess) await screen.findByRole('alert');
+    else await screen.findByText(/Silent/);
+    await act(async () => finish(oldSuccess ? json({ data: [laptop] }) : json({}, 500)));
+    if (oldSuccess) expect(screen.getByRole('alert')).toBeTruthy();
+    else expect(screen.getByText(/Silent/)).toBeTruthy();
+});
+
+test('a stuck refresh expires before the next poll', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await showComputers(laptop);
+    answers.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByText(laptop.name)).toBeNull();
 });

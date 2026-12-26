@@ -15,12 +15,25 @@ export function Computers() {
     const reload = () => setAttempt((count) => count + 1);
 
     useEffect(() => {
-        const request = new AbortController();
-        const load = () => api('get', '/computers', { signal: request.signal }).then(
-            ({ data }) => { setComputers(data); setProblem(''); },
-            // What was there before goes: a page left open must not show old news as if it were new.
-            (error: unknown) => { if (!request.signal.aborted) { setComputers(null); setProblem(explain(error)); } },
-        );
+        let cancel = () => {};
+        const load = async () => {
+            cancel();
+            const request = new AbortController();
+            const timeout = setTimeout(() => {
+                request.abort();
+                setComputers(null);
+                setProblem(explain(new Error('Timed out')));
+            }, 20_000);
+            cancel = () => { clearTimeout(timeout); request.abort(); };
+            try {
+                const { data } = await api('get', '/computers', { signal: request.signal });
+                if (!request.signal.aborted) { setComputers(data); setProblem(''); }
+            } catch (error) {
+                if (!request.signal.aborted) { setComputers(null); setProblem(explain(error)); }
+            } finally {
+                clearTimeout(timeout);
+            }
+        };
         void load();
         // Not in the background, where it would keep someone signed in for as long as the tab exists.
         const refresh = () => { if (!document.hidden) void load(); };
@@ -30,7 +43,7 @@ export function Computers() {
         return () => {
             clearInterval(timer);
             document.removeEventListener('visibilitychange', refresh);
-            request.abort();
+            cancel();
         };
     }, [attempt]);
 
@@ -90,6 +103,7 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
             <h2 className="font-semibold break-words">{computer.name}</h2>
             <p className="text-sm text-stone-600">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-red-800' : ''}`}>{contact(computer)}</p>
+            {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
                 <p className="mt-3 font-semibold text-red-800">Something on this computer needs attention. Open Restic Station there to see what.</p>
             )}
@@ -97,7 +111,7 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
                 {computer.sets.map((set) => (
                     <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
                         <span className="break-words">{set.name}</span>
-                        <SetStatus set={set} current={computer.state === 'connected'} />
+                        <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns} />
                     </li>
                 ))}
             </ul>

@@ -46,6 +46,7 @@ final class CheckInTest extends TestCase
             'platform' => 'linux',
             'version' => '0.1.7',
             'state' => 'connected',
+            'moreRuns' => false,
             'silentAfterDays' => null,
             'connectedAt' => '2026-03-01T12:00:00Z',
             'lastSeenAt' => '2026-03-01T12:00:00Z',
@@ -205,10 +206,24 @@ final class CheckInTest extends TestCase
         $this->assertSame('new', $this->computer->state());
         $this->checkIn();
 
-        $this->travel(3 * 24)->hours();
+        $this->travel(59)->minutes();
         $this->assertSame('connected', $this->computer->refresh()->state());
-        $this->travel(61)->minutes();
+        $this->travel(2)->minutes();
+        $this->computer->update(['silent_after_days' => 30]);
         $this->assertSame('silent', $this->computer->refresh()->state());
+    }
+
+    public function test_late_reports_are_distinct_from_history_still_in_flight(): void
+    {
+        $this->checkIn();
+        $this->travel(2)->hours();
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.state', 'silent');
+        foreach ([true, false] as $pending) {
+            $this->checkIn(['moreRuns' => $pending])->assertNoContent();
+            $response = $this->asOwner()->getJson('/api/v1/computers')
+                ->assertJsonPath('data.0.state', 'connected')->assertJsonPath('data.0.moreRuns', $pending);
+            $this->assertDescribed($response, 'get', '/api/v1/computers');
+        }
     }
 
     public function test_nobody_reaches_another_persons_computer(): void

@@ -171,7 +171,7 @@ final class AlertsTest extends TestCase
         $this->report();
         $this->wait(14 * 24);
         $this->assertSame([], $this->news());
-        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.state', 'connected')->assertJsonPath('data.0.silentAfterDays', 14);
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.state', 'silent')->assertJsonPath('data.0.silentAfterDays', 14);
 
         $this->asOwner()->patchJson($address, ['silentAfterDays' => null])->assertNoContent();
         $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.state', 'silent')->assertJsonPath('data.0.silentAfterDays', null);

@@ -359,7 +359,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, needsAttention, sets]
+      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, moreRuns, needsAttention, sets]
       properties:
         id:
           type: string
@@ -374,8 +374,8 @@ components:
           type: string
           enum: [new, connected, silent, disconnected]
           description: |
-            `new` has never reported. `silent` is overdue, so nothing here says how its backups
-            are doing now.
+            `new` has never reported. `silent` missed the promised check-in, regardless of the
+            email grace period. Without a promise, contact is stale after 24 hours.
         silentAfterDays:
           type: integer
           nullable: true
@@ -383,6 +383,9 @@ components:
         connectedAt:
           type: string
           format: date-time
+        moreRuns:
+          type: boolean
+          description: Newer runs are still arriving. The last backup is historical only.
         lastSeenAt:
           type: string
           format: date-time

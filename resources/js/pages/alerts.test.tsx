@@ -14,7 +14,7 @@ const alerts: AlertsData = {
     email: 'sam@example.com', emailProblem: null, choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 },
 };
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', silentAfterDays: 14,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, silentAfterDays: 14,
     connectedAt: '2026-03-01T12:00:00Z', lastSeenAt: '2026-03-01T12:00:00Z', needsAttention: false, sets: [],
 };
 
