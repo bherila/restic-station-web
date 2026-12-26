@@ -100,3 +100,43 @@ test('loading that fails can be tried again', async () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Another time for a single computer')).toBeNull();
 });
+
+test('saving defaults leaves previously saved overrides alone', async () => {
+    await show();
+    const select = screen.getByLabelText<HTMLSelectElement>('sams-laptop');
+    fireEvent.change(select, { target: { value: '7' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(select.value).toBe('7');
+
+    fireEvent.change(screen.getByLabelText('A computer counts as silent after'), { target: { value: '14' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(answers.mock.calls.filter(([method]) => method === 'PATCH')).toEqual([
+        ['PATCH', `/api/v1/computers/${laptop.id}`, { silentAfterDays: 7 }],
+    ]);
+});
+
+test('a partial retry sends only unsaved changes, including a reset to the default', async () => {
+    const other = { ...laptop, id: 'other', name: 'desktop' };
+    let fail = true;
+    answers.mockImplementation((method, address) => {
+        if (method === 'GET') return json({ data: address.endsWith('/alerts') ? alerts : [laptop, other] });
+        return fail && address.endsWith('/other') ? json({}, 500) : done();
+    });
+    render(<Alerts />);
+    fireEvent.change(await screen.findByLabelText('sams-laptop'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('desktop'), { target: { value: '7' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText<HTMLSelectElement>('sams-laptop').value).toBe('');
+    expect(screen.getByText(/Unsaved: desktop/)).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Saved.');
+    expect(answers.mock.calls.slice(2)).toEqual([
+        ['PATCH', `/api/v1/computers/${laptop.id}`, { silentAfterDays: null }],
+        ['PATCH', '/api/v1/computers/other', { silentAfterDays: 7 }],
+        ['PATCH', '/api/v1/computers/other', { silentAfterDays: 7 }],
+    ]);
+});

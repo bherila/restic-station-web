@@ -51,7 +51,8 @@ const emailProblems = {
 
 function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[] }) {
     const [choices, setChoices] = useState<Choices>(alerts.choices);
-    // Only the ones that were changed here.
+    const [savedChoices, setSavedChoices] = useState(alerts.choices);
+    const [saved, setSaved] = useState(() => Object.fromEntries(computers.map((c) => [c.id, c.silentAfterDays])));
     const [own, setOwn] = useState<Record<string, Days | null>>({});
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState('');
@@ -77,9 +78,14 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
     }
 
     async function save() {
-        await api('put', '/alerts', { body: choices });
+        if (Object.entries(choices).some(([key, value]) => savedChoices[key as keyof Choices] !== value)) {
+            await api('put', '/alerts', { body: choices });
+            setSavedChoices(choices);
+        }
         for (const [id, silentAfterDays] of Object.entries(own)) {
+            if (saved[id] === silentAfterDays) continue;
             await api('patch', '/computers/{id}', { path: { id }, body: { silentAfterDays } });
+            setSaved((previous) => ({ ...previous, [id]: silentAfterDays }));
         }
 
         return 'Saved.';
@@ -93,6 +99,8 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
     }
 
     const connected = computers.filter((computer) => computer.state !== 'disconnected');
+
+    const unsaved = connected.filter(({ id }) => id in own && own[id] !== saved[id]);
 
     return (
         <form className="mt-6 flex max-w-2xl flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(save); }}>
@@ -151,7 +159,9 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 </button>
             </div>
             <p role="status" className="empty:hidden">{done}</p>
-            {problem && <p role="alert" className="text-red-800">{problem}</p>}
+            {problem && <p role="alert" className="text-red-800">{problem}
+                {unsaved.length > 0 && <span className="block break-words">Unsaved: {unsaved.map(({ name }) => name).join(', ')}</span>}
+            </p>}
         </form>
     );
 }
