@@ -110,7 +110,7 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
             <ul className="mt-3 flex flex-col gap-2" role="list">
                 {computer.sets.map((set) => (
                     <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
-                        <span className="break-words">{set.name}</span>
+                        <span className="min-w-0 wrap-anywhere">{set.name}</span>
                         <SetStatus set={set} current={computer.state === 'connected' && !computer.moreRuns} />
                     </li>
                 ))}

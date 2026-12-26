@@ -1,0 +1,46 @@
+// After pnpm build, run with Node and Playwright (Chromium) available.
+// Uses the compiled app against synthetic fixtures, with no network or real console.
+import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const root = 'public/build/';
+const assets = JSON.parse(readFileSync(root + 'manifest.json', 'utf8'));
+const script = assets['resources/js/app.tsx'].file;
+const css = assets['resources/css/app.css'].file;
+const name = 'Text'.repeat(50);
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+try {
+    for (const width of [320, 375]) {
+        const page = await browser.newPage({ viewport: { width, height: 740 } });
+        await page.route('**/*', async (route) => {
+            const path = new URL(route.request().url()).pathname;
+            if (path === '/') return route.fulfill({ contentType: 'text/html', body:
+                `<!doctype html><link rel="stylesheet" href="/${css}"><div id="app"></div><script type="module" src="/${script}"></script>` });
+            if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
+            if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
+                name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
+                sets: ['success', 'failed'].map((status) => ({
+                    id: status, name, lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
+                })),
+            }] } });
+            if (path.startsWith('/assets/')) return route.fulfill({ path: root + path.slice(1) });
+            return route.abort();
+        });
+        await page.goto('https://console.example.test/');
+        await page.getByText(/couldn’t be read/).waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        const rows = page.getByText(name, { exact: true });
+        assert.equal(await rows.count(), 2);
+        for (const item of await rows.all()) {
+            assert.ok(await item.evaluate((label) => {
+                const status = label.nextElementSibling.getBoundingClientRect();
+                return status.width > 0 && status.right <= innerWidth && status.top >= label.getBoundingClientRect().bottom;
+            }));
+        }
+        await page.close();
+    }
+} finally {
+    await browser.close();
+}
