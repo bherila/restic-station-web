@@ -33,9 +33,8 @@ final class Overdue
         $sent = $now + $computer->clock_ahead_seconds;
         $work = [];
         foreach ($computer->sets as $set) {
-            if (! in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true)) {
-                continue;
-            }
+            // An inactive schedule cannot miss work, but a new success can still resolve an alert.
+            $scheduled = in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true);
             $primaries = array_filter($set['destinations'], fn ($d) => $d['primary']);
             if (count($primaries) !== 1) {
                 continue;
@@ -60,7 +59,7 @@ final class Overdue
 
                 // A long-running backup isn't a missed backup. A mirror may stay offline through
                 // several backups, but no new problem is announced while a run is in progress.
-                if ($set['running'] && $destination['primary']) {
+                if (! $scheduled || ($set['running'] && $destination['primary'])) {
                     $missing = false;
                 }
                 $since = $missing ? ($before['since'] ?? $now) : null;
