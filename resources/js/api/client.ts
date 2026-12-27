@@ -41,7 +41,7 @@ export async function api<P extends keyof paths, M extends Method>(
     method: M, path: P, input: Input<P, M> & { signal?: AbortSignal },
 ): Promise<Answer<P, M>> {
     const { path: ids = {}, query = {}, body, signal } = input as {
-        path?: Record<string, string>; query?: Record<string, string | number>; body?: unknown; signal?: AbortSignal;
+        path?: Record<string, string>; query?: Record<string, string | number | number[]>; body?: unknown; signal?: AbortSignal;
     };
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (method !== 'get') {

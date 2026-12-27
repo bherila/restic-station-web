@@ -10,12 +10,13 @@ use Illuminate\Database\Eloquent\Builder;
 /** What the page of one computer shows about its backup sets, beyond the list of all computers. */
 final class Details
 {
-    private const int DAYS = 14;
-
-    /** @return list<array<string, mixed>> in the order of the computer's sets */
-    public static function sets(Computer $computer, string $timeZone): array
+    /**
+     * @param  non-empty-list<int>  $dayStarts  when each day began, in seconds since 1970, today last
+     * @return list<array<string, mixed>> in the order of the computer's sets
+     */
+    public static function sets(Computer $computer, array $dayStarts): array
     {
-        $days = self::days($computer, $timeZone);
+        $days = self::days($computer, $dayStarts);
         $last = self::last($computer->runs()->getQuery());
         $good = self::last($computer->runs()->getQuery()->where('status', 'success'));
 
@@ -60,11 +61,14 @@ final class Details
         return Run::whereIn('id', $ids)->get()->keyBy(fn (Run $run): string => "$run->kind $run->set_id $run->destination_id")->all();
     }
 
-    /** @return callable(string): list<array{date: string, state: string}> for a set id */
-    private static function days(Computer $computer, string $timeZone): callable
+    /**
+     * @param  non-empty-list<int>  $dayStarts
+     * @return callable(string): list<string> for a set id
+     */
+    private static function days(Computer $computer, array $dayStarts): callable
     {
-        $today = CarbonImmutable::now($timeZone)->startOfDay();
-        $starts = array_map(fn (int $ago): CarbonImmutable => $today->subDays($ago)->startOfDay(), range(self::DAYS - 1, 0));
+        $starts = array_map(CarbonImmutable::createFromTimestampUTC(...), $dayStarts);
+        $today = array_key_last($starts);
 
         // Counted by the database: a set can run every few minutes.
         $day = 'case '.implode(' ', array_map(fn (int $number): string => "when listed_at >= ? then $number", array_reverse(array_keys($starts)))).' end';
@@ -78,24 +82,23 @@ final class Details
         }
 
         // Without a backup on a day, it matters whether we would know of one. Only a report tells: a computer
-        // can say that the next one comes in days. Today isn't over, so a report of today is enough.
+        // can say that the next one comes in days. Today isn't over, so a report of today is enough. When the
+        // computer can't read its own history, it reports that without saying what is missing.
+        $complete = ! $computer->more_runs && ! $computer->partial_configuration;
         $connected = $computer->state() === 'connected';
-        $known = fn (int $number): bool => ! $computer->more_runs && ($number === self::DAYS - 1
-            ? $connected && $computer->last_seen_at?->gte($starts[$number])
-            : (bool) $computer->last_seen_at?->gte($starts[$number + 1]));
+        $known = fn (int $day): bool => $complete && ($day === $today
+            ? $connected && $computer->last_seen_at?->gte($starts[$day])
+            : (bool) $computer->last_seen_at?->gte($starts[$day + 1]));
 
-        return fn (string $setId): array => array_map(fn (int $number): array => [
-            'date' => $starts[$number]->toDateString(),
-            'state' => match ($good[$setId][$number] ?? null) {
-                true => 'good',
-                false => 'not_good',
-                null => $known($number) ? 'none' : 'unknown',
-            },
-        ], array_keys($starts));
+        return fn (string $setId): array => array_map(fn (int $day): string => match ($good[$setId][$day] ?? null) {
+            true => 'good',
+            false => 'not_good',
+            null => $known($day) ? 'none' : 'unknown',
+        }, array_keys($starts));
     }
 
     private static function stored(CarbonImmutable $time): string
     {
-        return $time->utc()->toDateTimeString();
+        return $time->toDateTimeString();
     }
 }

@@ -134,8 +134,10 @@ Each name under **Computers** leads to a page with that computer's backup sets: 
 backup is due, how the last 14 days went, and for each destination the last good backup or copy and the
 last check. The computer can be disconnected there.
 
-A day counts as backed up when at least one backup went well. A day without one says "no backup", or
-"not heard from" when the computer hasn't reported since, so that silence never looks like an answer.
+A day counts as backed up when at least one backup went well, and "didn't go well" when there were only
+others. A day without any says "no backup", or "not heard from" when the computer hasn't reported since or
+couldn't read its own history, so that silence never looks like an answer. Days begin at midnight where
+the reader is.
 
 ## Activity
 

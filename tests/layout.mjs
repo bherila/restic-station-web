@@ -29,7 +29,7 @@ try {
                 computer: { name, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
                     sets: [{ id: 'set', name, lastBackup: last, overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
                 sets: [{ schedule: { kind: 'daily', hour: 1, minute: 0 }, nextDue: new Date(),
-                    days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')].map((state, day) => ({ date: `2026-03-${day + 10}`, state })),
+                    days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                     destinations: [{ id: 'one', label: name, primary: true, reachable: false, last, lastGoodAt: null, lastCheck: last }] }],
             } } });
             if (path === '/api/v1/activity') return route.fulfill({ json: { next: 1, data: ['success', 'failed'].map((status, id) => ({

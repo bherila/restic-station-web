@@ -51,9 +51,9 @@ export function ago(time: string, now = Date.now()): string {
 const clock = (options: Intl.DateTimeFormatOptions = {}) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', ...options });
 
 /** Like "Yesterday, 22:41" or "Tomorrow, 21:00", in the time zone of whoever looks. */
-export function dayAndTime(time: string, now = Date.now()): string {
+export function dayAndTime(time: string, now = Date.now(), names = ['Yesterday', 'Today', 'Tomorrow']): string {
     const [then, today] = [new Date(time), new Date(now)];
-    const named = ['Yesterday', 'Today', 'Tomorrow'].find((_, index) => {
+    const named = names.find((_, index) => {
         const day = new Date(now);
         day.setDate(today.getDate() + index - 1);
 
@@ -64,9 +64,14 @@ export function dayAndTime(time: string, now = Date.now()): string {
     return `${named ?? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year }).format(then)}, ${clock().format(then)}`;
 }
 
-/** When something happened. That can't be in the future. */
+/** When something happened. That can't be tomorrow, whatever a clock that is a little ahead says. */
 export function when(time: string, now = Date.now()): string {
-    return isAhead(time, now) ? ago(time, now).replace('on ', '') : dayAndTime(time, now);
+    return isAhead(time, now) ? ago(time, now).replace('on ', '') : dayAndTime(time, now, ['Yesterday', 'Today']);
+}
+
+/** When each of the last 14 days began for whoever looks, today last. */
+export function dayStarts(now = new Date()): number[] {
+    return Array.from({ length: 14 }, (_, index) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13 + index).getTime() / 1000);
 }
 
 /** Like "Every day at 21:00", in the computer's time zone. */

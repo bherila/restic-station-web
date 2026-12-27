@@ -6,7 +6,7 @@ use App\Computers\Details;
 use App\Computers\Overdue;
 use App\Models\Computer;
 use App\Models\Run;
-use DateTimeZone;
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,13 +27,21 @@ final class ComputersController
     public function show(Request $request, string $id): JsonResponse
     {
         $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
-        $zone = $request->validate(['timeZone' => ['nullable', 'string', 'max:64']])['timeZone'] ?? 'UTC';
-        // A browser can know one that this server doesn't.
-        $zone = in_array($zone, timezone_identifiers_list(DateTimeZone::ALL_WITH_BC), true) ? $zone : 'UTC';
+        $input = $request->validate(['dayStarts' => ['bail', 'required', 'string', 'regex:/^\d{1,10}(,\d{1,10}){13}$/D', function (string $name, string $value, Closure $fail): void {
+            $starts = array_map(intval(...), explode(',', $value));
+            for ($day = 1; $day < count($starts); $day++) {
+                if ($starts[$day] <= $starts[$day - 1]) {
+                    $fail('Each day has to begin after the one before.');
+
+                    return;
+                }
+            }
+        }]]);
+        $dayStarts = array_map(intval(...), explode(',', $input['dayStarts']));
 
         return response()->json(['data' => [
             'computer' => $this->describe($computer, $this->lastBackups(new Collection([$computer]))),
-            'sets' => Details::sets($computer, $zone),
+            'sets' => Details::sets($computer, $dayStarts),
         ]]);
     }
 

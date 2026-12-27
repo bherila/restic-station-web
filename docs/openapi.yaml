@@ -89,12 +89,22 @@ paths:
       summary: More about one of the signed-in person's own computers
       parameters:
         - $ref: '#/components/parameters/Id'
-        - name: timeZone
+        - name: dayStarts
           in: query
-          description: Where days begin and end, such as `Europe/Paris`. UTC without it, or when the server doesn't know it.
+          required: true
+          description: |
+            When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+            1970. The browser knows, and the server doesn't need to know the browser's time zone.
+          style: form
+          explode: false
           schema:
-            type: string
-            maxLength: 64
+            type: array
+            minItems: 14
+            maxItems: 14
+            items:
+              type: integer
+              minimum: 0
+              maximum: 9999999999
       responses:
         '200':
           description: Also when it was disconnected
@@ -599,22 +609,13 @@ components:
                 type: array
                 minItems: 14
                 maxItems: 14
-                description: The last 14 days, today last
+                description: |
+                  One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+                  others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+                  enough from the computer to rule one out.
                 items:
-                  type: object
-                  additionalProperties: false
-                  required: [date, state]
-                  properties:
-                    date:
-                      type: string
-                      format: date
-                    state:
-                      type: string
-                      enum: [good, not_good, none, unknown]
-                      description: |
-                        `good` had a backup that ended in `success`, `not_good` only others. `none` had
-                        no backup. `unknown` also had none, but the computer hasn't reported since, so
-                        there may be some.
+                  type: string
+                  enum: [good, not_good, none, unknown]
               destinations:
                 type: array
                 items:

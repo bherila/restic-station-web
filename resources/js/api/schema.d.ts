@@ -315,18 +315,12 @@ export interface components {
                  * @description When the computer said that the next backup is due. Null when it didn't.
                  */
                 nextDue: string | null;
-                /** @description The last 14 days, today last */
-                days: {
-                    /** Format: date */
-                    date: string;
-                    /**
-                     * @description `good` had a backup that ended in `success`, `not_good` only others. `none` had
-                     *     no backup. `unknown` also had none, but the computer hasn't reported since, so
-                     *     there may be some.
-                     * @enum {string}
-                     */
-                    state: "good" | "not_good" | "none" | "unknown";
-                }[];
+                /**
+                 * @description One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+                 *     others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+                 *     enough from the computer to rule one out.
+                 */
+                days: ("good" | "not_good" | "none" | "unknown")[];
                 destinations: {
                     /** Format: uuid */
                     id: string;
@@ -513,9 +507,12 @@ export interface operations {
     };
     getComputer: {
         parameters: {
-            query?: {
-                /** @description Where days begin and end, such as `Europe/Paris`. UTC without it, or when the server doesn't know it. */
-                timeZone?: string;
+            query: {
+                /**
+                 * @description When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+                 *     1970. The browser knows, and the server doesn't need to know the browser's time zone.
+                 */
+                dayStarts: number[];
             };
             header?: never;
             path: {

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Computer;
 use App\Models\Run;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
@@ -52,8 +54,7 @@ final class ComputerDetailsTest extends TestCase
         $set = $answer->json('data.sets.0');
         $this->assertSame(['kind' => 'daily', 'minutes' => null, 'minute' => 0, 'hour' => 1, 'weekday' => null], $set['schedule']);
         $this->assertSame('2026-03-16T01:00:00Z', $set['nextDue']);
-        $this->assertSame(['2026-03-02', '2026-03-15'], [$set['days'][0]['date'], $set['days'][13]['date']]);
-        $this->assertSame([...array_fill(0, 11, 'none'), 'good', 'not_good', 'none'], array_column($set['days'], 'state'));
+        $this->assertSame([...array_fill(0, 11, 'none'), 'good', 'not_good', 'none'], $set['days']);
         $this->assertSame([[
             'id' => self::OFFICE, 'label' => 'Office', 'primary' => true, 'reachable' => null,
             'last' => ['status' => 'failed', 'startedAt' => '2026-03-14T01:00:00Z', 'problem' => 'storage_full'],
@@ -75,7 +76,7 @@ final class ComputerDetailsTest extends TestCase
         $this->assertDescribed($this->withoutToken()->getJson($address)->assertUnauthorized(), 'get', '/api/v1/computers/{id}');
         $this->actingAs(Computer::factory()->create()->user);
         $this->assertDescribed($this->getJson($address)->assertNotFound(), 'get', '/api/v1/computers/{id}');
-        $this->getJson($address.'?timeZone[]=x')->assertNotFound();
+        $this->getJson($address.'?dayStarts=x')->assertNotFound();
         $this->getJson('/api/v1/computers/x')->assertNotFound();
     }
 
@@ -98,26 +99,31 @@ final class ComputerDetailsTest extends TestCase
         // From midnight 13 days ago, and not a second before.
         $this->assertSame([0, 12], array_keys($this->days(), 'good'));
         // In Auckland it's 01:00 on the 16th.
-        $this->assertSame([12], array_keys($this->days('?timeZone=Pacific/Auckland'), 'good'));
-        $this->assertSame('2026-03-16', $this->details('?timeZone=Pacific/Auckland')->json('data.sets.0.days.13.date'));
-        // Los Angeles changed its clocks on the 8th: 00:30 there is 08:30 before and 07:30 after.
+        $this->assertSame([12], array_keys($this->days('Pacific/Auckland'), 'good'));
+        // Half an hour past the hour in India: the 14th ended at 18:30 UTC.
+        $this->assertSame([0, 13], array_keys($this->days('Asia/Kolkata'), 'good'));
+        // Los Angeles changed its clocks on the 8th: 00:30 there is 08:30 before and 07:30 after. Today is the 15th.
         Run::query()->delete();
         $this->report([['startedAt' => '2026-03-07T08:30:00Z'], ['startedAt' => '2026-03-10T07:30:00Z']]);
-        $days = array_column($this->details('?timeZone=America/Los_Angeles')->json('data.sets.0.days'), 'state', 'date');
-        $this->assertSame(['2026-03-07', '2026-03-10'], array_keys($days, 'good'));
-        $this->assertCount(14, $days);
+        $this->assertSame([5, 8], array_keys($this->days('America/Los_Angeles'), 'good'));
     }
 
-    public function test_a_time_zone_that_the_server_does_not_know_is_utc(): void
+    public function test_only_fourteen_days_in_order_are_accepted(): void
     {
-        $this->report([['startedAt' => '2026-03-14T23:30:00Z']]);
+        $this->report([[]]);
+        $this->actingAs($this->computer->user);
+        $right = $this->dayStarts('UTC');
+        $wrong = [
+            [], array_slice($right, 1), [...$right, 9999999999], array_reverse($right), [$right[0], ...array_slice($right, 0, 13)],
+            [-1, ...array_slice($right, 1)], [...array_slice($right, 0, 13), 10000000000], ['x', ...array_slice($right, 1)], ['', ...array_slice($right, 1)],
+        ];
 
-        foreach (['', '?timeZone=Mars/Olympus', '?timeZone=', '?timeZone=%2B05:00'] as $query) {
-            $this->assertSame([12], array_keys($this->days($query), 'good'));
+        foreach ([...array_map(fn (array $starts): string => '?dayStarts='.implode(',', $starts), $wrong), '', '?dayStarts[]=1', '?dayStarts='.implode(',', $right).'%0A,'] as $query) {
+            $answer = $this->getJson('/api/v1/computers/'.$this->computer->id.$query)->assertUnprocessable();
+            $this->assertDescribed($answer, 'get', '/api/v1/computers/{id}');
         }
-        $this->details('?timeZone=Asia/Calcutta')->assertOk();
-        $answer = $this->getJson('/api/v1/computers/'.$this->computer->id.'?timeZone='.str_repeat('x', 65))->assertUnprocessable();
-        $this->assertDescribed($answer, 'get', '/api/v1/computers/{id}');
+        // The largest that is accepted, and the smallest.
+        $this->getJson('/api/v1/computers/'.$this->computer->id.'?dayStarts='.implode(',', [...range(0, 12), 9999999999]))->assertOk();
     }
 
     public function test_silence_is_not_the_same_as_no_backup(): void
@@ -149,6 +155,30 @@ final class ComputerDetailsTest extends TestCase
         $this->assertSame(['good', 'none', 'none', 'none'], array_slice($this->days(), -4));
     }
 
+    public function test_a_computer_that_missed_its_time_leaves_today_open(): void
+    {
+        $this->travelTo('2026-03-15T02:00:00Z');
+        $this->report([['startedAt' => '2026-03-14T01:00:00Z']]);
+        $this->assertSame(['good', 'none'], array_slice($this->days(), -2));
+
+        $this->travelTo('2026-03-15T12:00:00Z');
+        $this->assertSame(['good', 'unknown'], array_slice($this->days(), -2));
+    }
+
+    public function test_a_computer_that_cannot_read_its_history_leaves_days_open(): void
+    {
+        $this->travelTo('2026-03-12T12:00:00Z');
+        $this->report([['startedAt' => '2026-03-12T01:00:00Z']]);
+        $this->travelTo('2026-03-15T12:00:00Z');
+        $this->report([], ['sets' => null]);
+
+        $this->details()->assertJsonPath('data.computer.partialConfiguration', true)->assertJsonPath('data.computer.state', 'connected');
+        $this->assertSame(['good', 'unknown', 'unknown', 'unknown'], array_slice($this->days(), -4));
+
+        $this->report([]);
+        $this->assertSame(['good', 'none', 'none', 'none'], array_slice($this->days(), -4));
+    }
+
     public function test_a_history_that_is_still_arriving_leaves_days_open(): void
     {
         $this->report([['startedAt' => '2026-03-14T01:00:00Z']], ['moreRuns' => true]);
@@ -177,15 +207,29 @@ final class ComputerDetailsTest extends TestCase
             ->assertJsonPath('data.sets.0.destinations.0.lastGoodAt', '2036-01-01T00:00:00Z');
     }
 
-    private function details(string $query = ''): TestResponse
+    private function details(string $timeZone = 'UTC'): TestResponse
     {
-        return $this->withoutToken()->actingAs($this->computer->user)->getJson('/api/v1/computers/'.$this->computer->id.$query)->assertOk();
+        $answer = $this->withoutToken()->actingAs($this->computer->user)
+            ->getJson('/api/v1/computers/'.$this->computer->id.'?dayStarts='.implode(',', $this->dayStarts($timeZone)))->assertOk();
+        // The test signs in without the cookie that a browser sends.
+        app(Request::class)->cookies->set('session', 'x');
+        $this->assertRequestDescribed('get', '/api/v1/computers/{id}');
+
+        return $answer;
+    }
+
+    /** @return list<int> as the browser of someone in that time zone sends them */
+    private function dayStarts(string $timeZone): array
+    {
+        $today = CarbonImmutable::now($timeZone)->startOfDay();
+
+        return array_map(fn (int $ago): int => $today->subDays($ago)->startOfDay()->getTimestamp(), range(13, 0));
     }
 
     /** @return list<string> */
-    private function days(string $query = ''): array
+    private function days(string $timeZone = 'UTC'): array
     {
-        return array_column($this->details($query)->json('data.sets.0.days'), 'state');
+        return $this->details($timeZone)->json('data.sets.0.days');
     }
 
     /**

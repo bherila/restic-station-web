@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { ComputerDetails } from '../api/client';
-import { scheduleText } from '../words';
+import { dayStarts, scheduleText, when } from '../words';
 import { ComputerPage } from './computer';
 
 vi.mock('../navigate', () => ({ leaveFor: vi.fn() }));
@@ -20,7 +20,7 @@ const destination: Details['destinations'][number] = {
 };
 const details: Details = {
     schedule: { kind: 'daily', minutes: null, minute: 0, hour: 21, weekday: null }, nextDue: hoursAgo(-5),
-    days: Array.from({ length: 14 }, (_, index) => ({ date: `2026-03-${10 + index}`, state: index === 13 ? 'not_good' : index === 0 ? 'unknown' : 'good' })),
+    days: ['unknown', ...Array<'good'>(12).fill('good'), 'not_good'],
     destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
@@ -50,13 +50,13 @@ test('shows schedule, next backup, days, destinations and what happened last', a
     await show({}, [details], Array.from({ length: 12 }, (_, index) => run(index)));
 
     expect(screen.getByText(/^Every day at 9:00 PM/).textContent).toMatch(/Next backup: (Today|Tomorrow), /);
-    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Last 14 days: 12 backed up, 1 didn’t go well, 1 not heard from');
+    const today = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(new Date());
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe(`Last 14 days: 12 backed up, 1 didn’t go well (${today}), 1 not heard from`);
     expect(destinations()).toEqual(['OfficeBackups go hereLast good backup 2 hours agoNot checked yet']);
     expect(within(screen.getByRole('list', { name: 'Recent activity' })).getAllByRole('listitem')).toHaveLength(10);
     expect(screen.getByRole('link', { name: 'All activity of this computer' }).getAttribute('href')).toBe(`/activity?computer=${id}`);
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     expect(answers.mock.calls.map(([, address]) => address)).toEqual([
-        `/api/v1/computers/${id}?${new URLSearchParams({ timeZone })}`, `/api/v1/activity?computer=${id}`,
+        `/api/v1/computers/${id}?dayStarts=${encodeURIComponent(dayStarts().join(','))}`, `/api/v1/activity?computer=${id}`,
     ]);
 });
 
@@ -79,6 +79,27 @@ test('a silent computer promises nothing', async () => {
 
     expect(screen.getByText(/Silent. Last contact 8 days ago/)).toBeTruthy();
     expect(screen.queryByText(/Next backup/)).toBeNull();
+    cleanup();
+
+    await show({ partialConfiguration: true });
+    expect(screen.queryByText(/Next backup/)).toBeNull();
+});
+
+test('each set has its own details', async () => {
+    const [set] = computer.sets;
+    await show({ sets: [set!, { ...set!, id: 'c', name: 'Photos' }] }, [details, { ...details, schedule: { ...details.schedule, kind: 'hourly', minute: 20 } }]);
+
+    const cards = within(screen.getByRole('list', { name: 'Backup sets' })).getAllByRole('heading').map((name) => name.closest('li')!.textContent);
+    expect(cards[0]).toMatch(/^Documents.*Every day at 9:00 PM/);
+    expect(cards[1]).toMatch(/^Photos.*Every hour, 20 minutes past/);
+});
+
+test('a success by a clock that was wrong is not reassuring', async () => {
+    const ahead = { ...good, startedAt: hoursAgo(-500) };
+    await show({}, [{ ...details, destinations: [{ ...destination, last: ahead, lastGoodAt: ahead.startedAt, lastCheck: ahead }] }]);
+
+    expect(screen.getByText(/^Last good backup on .*, by a clock that was wrong$/).className).toContain('text-red-800');
+    expect(screen.getByText(/^Checked on .*, by a clock that was wrong, no errors found$/).className).toContain('text-red-800');
 });
 
 test('a backup that is due says since when, and one that runs says that', async () => {
@@ -117,11 +138,13 @@ test('disconnecting asks first', async () => {
     await show();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect this computer' }));
     expect(answers).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep it' }));
 
     answers.mockImplementationOnce(() => json({}, 500));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     await screen.findByRole('alert');
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Disconnect this computer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect this computer' }));
     expect(screen.queryByRole('alert')).toBeNull();
 
@@ -147,4 +170,13 @@ test.each<[Details['schedule'], string]>([
         .map((one): [Details['schedule'], string] => [one, 'On a schedule that this version doesn’t know']),
 ])('says when a set runs: %#', (one, text) => {
     expect(scheduleText(one)).toBe(text);
+});
+
+test('days begin at midnight here, and what happened is never tomorrow', () => {
+    const now = new Date(2026, 2, 15, 23, 57);
+    const starts = dayStarts(now);
+    expect(starts).toHaveLength(14);
+    expect([starts[0], starts[13]]).toEqual([new Date(2026, 2, 2).getTime() / 1000, new Date(2026, 2, 15).getTime() / 1000]);
+
+    expect(when(new Date(2026, 2, 16, 0, 3).toISOString(), now.getTime())).toBe('16 March, 12:03 AM');
 });

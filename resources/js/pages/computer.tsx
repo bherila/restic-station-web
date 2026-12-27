@@ -9,11 +9,13 @@ import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
 import { ComputerStatus, Overdue, SetStatus } from '../status';
 import { button, card } from '../styles';
-import { ago, dayAndTime, isAhead, platformName, problemText, scheduleText } from '../words';
+import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, scheduleText } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
-type Day = Details['days'][number];
+type DayState = Details['days'][number];
+
+type Loaded = ComputerDetails & { runs: Activity[]; starts: number[] };
 
 const mostRuns = 10;
 const link = 'inline-flex min-h-11 items-center underline underline-offset-4';
@@ -27,14 +29,14 @@ export function ComputerPage() {
 }
 
 function Page({ id }: { id: string }) {
-    const load = useCallback(async (signal: AbortSignal): Promise<ComputerDetails & { runs: Activity[] }> => {
-        const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const load = useCallback(async (signal: AbortSignal): Promise<Loaded> => {
+        const starts = dayStarts();
         const [details, activity] = await Promise.all([
-            api('get', '/computers/{id}', { path: { id }, query: { timeZone }, signal }),
+            api('get', '/computers/{id}', { path: { id }, query: { dayStarts: starts }, signal }),
             api('get', '/activity', { query: { computer: id }, signal }),
         ]);
 
-        return { ...details.data, runs: activity.data.slice(0, mostRuns) };
+        return { ...details.data, runs: activity.data.slice(0, mostRuns), starts };
     }, [id]);
     const { data, problem, reload } = useRefreshed(load, notFound);
 
@@ -50,7 +52,7 @@ function Page({ id }: { id: string }) {
     );
 }
 
-function Contents({ computer, sets, runs, changed }: ComputerDetails & { runs: Activity[]; changed: () => void }) {
+function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed: () => void }) {
     return (
         <>
             <p className="mt-2 text-stone-700">{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
@@ -61,7 +63,7 @@ function Contents({ computer, sets, runs, changed }: ComputerDetails & { runs: A
             {sets.length > 0 && (
                 <>
                     <ul className="mt-3 flex flex-col gap-4" role="list" aria-label="Backup sets">
-                        {computer.sets.map((set, index) => <SetCard key={set.id} computer={computer} set={set} details={sets[index]!} />)}
+                        {computer.sets.map((set, index) => <SetCard key={set.id} computer={computer} set={set} details={sets[index]!} starts={starts} />)}
                     </ul>
                     <Legend />
                 </>
@@ -82,7 +84,7 @@ function Contents({ computer, sets, runs, changed }: ComputerDetails & { runs: A
     );
 }
 
-function SetCard({ computer, set, details }: { computer: Computer; set: Computer['sets'][number]; details: Details }) {
+function SetCard({ computer, set, details, starts }: { computer: Computer; set: Computer['sets'][number]; details: Details; starts: number[] }) {
     return (
         <li className={card}>
             <div className="flex flex-wrap justify-between gap-x-6 gap-y-1">
@@ -93,14 +95,14 @@ function SetCard({ computer, set, details }: { computer: Computer; set: Computer
             <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
                 <p>
                     {scheduleText(details.schedule)}
-                    {/* From a computer that stopped reporting, it says nothing about what comes next. */}
-                    {computer.state === 'connected' && !set.running && details.nextDue && (
+                    {/* Without news of the set, it says nothing about what comes next. */}
+                    {computer.state === 'connected' && !computer.partialConfiguration && !set.running && details.nextDue && (
                         <span className="block text-sm text-stone-600">
                             {Date.parse(details.nextDue) > Date.now() ? 'Next backup' : 'Due since'}: {dayAndTime(details.nextDue)}
                         </span>
                     )}
                 </p>
-                <Days days={details.days} />
+                <Days days={details.days} starts={starts} />
             </div>
             <ul className="mt-4 flex flex-col" role="list" aria-label={`Destinations of ${set.name}`}>
                 {details.destinations.map((destination) => <DestinationRow key={destination.id} destination={destination} />)}
@@ -109,28 +111,27 @@ function SetCard({ computer, set, details }: { computer: Computer; set: Computer
     );
 }
 
-/** They differ by shape, not only by colour. */
-const dayStates: Record<Day['state'], { text: string; shape: string }> = {
-    good: { text: 'backed up', shape: 'h-6 bg-green-800' },
-    not_good: { text: 'didn’t go well', shape: 'h-3 bg-red-800' },
-    none: { text: 'no backup', shape: 'h-1 bg-stone-500' },
+/** They differ by shape, not only by colour. The border shows where a system replaces all colours. */
+const dayStates: Record<DayState, { text: string; shape: string }> = {
+    good: { text: 'backed up', shape: 'h-6 border border-transparent bg-green-800' },
+    not_good: { text: 'didn’t go well', shape: 'h-3 border border-transparent bg-red-800' },
+    none: { text: 'no backup', shape: 'h-1 border border-transparent bg-stone-500' },
     unknown: { text: 'not heard from', shape: 'h-5 border border-dashed border-stone-600' },
 };
-const states = Object.keys(dayStates) as Day['state'][];
+const states = Object.keys(dayStates) as DayState[];
 
-function Bar({ state, title }: { state: Day['state']; title?: string }) {
+function Bar({ state, title }: { state: DayState; title?: string }) {
     return <span title={title} className={`inline-block w-2.5 rounded-xs ${dayStates[state].shape}`} />;
 }
 
-function Days({ days }: { days: Day[] }) {
-    const counts = states.map((state) => [days.filter((day) => day.state === state).length, dayStates[state].text] as const);
-    // At noon, so that it's the same day in every time zone.
-    const name = (date: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.parse(`${date}T12:00:00Z`));
+function Days({ days, starts }: { days: DayState[]; starts: number[] }) {
+    const names = starts.map((start) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(start * 1000));
+    const counts = states.map((state) => ({ state, on: names.filter((_, index) => days[index] === state) })).filter(({ on }) => on.length > 0)
+        .map(({ state, on }) => `${on.length} ${dayStates[state].text}${state === 'not_good' ? ` (${on.join(', ')})` : ''}`);
 
     return (
-        <span role="img" aria-label={`Last 14 days: ${counts.filter(([count]) => count > 0).map(([count, text]) => `${count} ${text}`).join(', ')}`}
-            className="flex h-6 items-end gap-1">
-            {days.map(({ date, state }) => <Bar key={date} state={state} title={`${name(date)}: ${dayStates[state].text}`} />)}
+        <span role="img" aria-label={`Last 14 days: ${counts.join(', ')}`} className="flex h-6 items-end gap-1">
+            {days.map((state, index) => <Bar key={index} state={state} title={`${names[index]}: ${dayStates[state].text}`} />)}
         </span>
     );
 }
@@ -179,6 +180,7 @@ function DestinationRow({ destination: { label, primary, reachable, last, lastGo
 
 function Disconnect({ computer, changed }: { computer: Computer; changed: () => void }) {
     const [asking, setAsking] = useState(false);
+    const [asked, setAsked] = useState(false);
     const [problem, setProblem] = useState('');
 
     async function disconnect() {
@@ -190,14 +192,17 @@ function Disconnect({ computer, changed }: { computer: Computer; changed: () => 
         }
     }
 
+    const question = `Disconnect ${computer.name}? It keeps backing up, but stops reporting here. What it already reported stays.`;
+
+    // The keyboard goes along with what opens and closes.
     return asking ? (
-        <div className={`mt-8 ${card}`}>
-            <p className="wrap-anywhere">Disconnect {computer.name}? It keeps backing up, but stops reporting here. What it already reported stays.</p>
+        <div role="group" aria-label={question} className={`mt-8 ${card}`}>
+            <p className="wrap-anywhere">{question}</p>
             {problem && <p role="alert" className="mt-2 text-red-800">{problem}</p>}
             <div className="mt-3 flex flex-wrap gap-3">
                 <button type="button" className={button} onClick={() => void disconnect()}>Disconnect</button>
-                <button type="button" className={button} onClick={() => { setAsking(false); setProblem(''); }}>Keep it</button>
+                <button type="button" autoFocus className={button} onClick={() => { setAsking(false); setAsked(true); setProblem(''); }}>Keep it</button>
             </div>
         </div>
-    ) : <button type="button" className={`mt-8 ${button}`} onClick={() => setAsking(true)}>Disconnect this computer</button>;
+    ) : <button type="button" autoFocus={asked} className={`mt-8 ${button}`} onClick={() => setAsking(true)}>Disconnect this computer</button>;
 }
