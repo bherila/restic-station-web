@@ -1,7 +1,14 @@
+import type { Activity } from './api/client';
+
+/** Null for a word that this version doesn't know, also when JavaScript would find it on every object. */
+function find<T>(words: Record<string, T>, word: string): T | null {
+    return Object.hasOwn(words, word) ? words[word]! : null;
+}
+
 const platforms: Record<string, string> = { macos: 'macOS', linux: 'Linux' };
 
 export function platformName(platform: string): string {
-    return platforms[platform] ?? platform;
+    return find(platforms, platform) ?? platform;
 }
 
 const problems: Record<string, string> = {
@@ -14,11 +21,12 @@ const problems: Record<string, string> = {
     repository_missing: 'there is no repository at the destination',
     files_unreadable: 'some files couldn’t be read',
     interrupted: 'it was interrupted',
+    repository_errors: 'the repository may be damaged, or part of it couldn’t be read',
 };
 
 /** Null for "other", and for a category from a computer that is newer than this console. */
 export function problemText(problem: string | null): string | null {
-    return problem === null ? null : problems[problem] ?? null;
+    return problem === null ? null : find(problems, problem);
 }
 
 const steps: [Intl.RelativeTimeFormatUnit, number][] = [['day', 86400], ['hour', 3600], ['minute', 60]];
@@ -36,4 +44,55 @@ export function ago(time: string, now = Date.now()): string {
     const step = steps.find(([, size]) => seconds >= size);
 
     return step ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-Math.floor(seconds / step[1]), step[0]) : 'just now';
+}
+
+/** Like "Yesterday, 22:41", in the time zone of whoever looks. */
+export function when(time: string, now = Date.now()): string {
+    if (isAhead(time, now)) {
+        return ago(time, now).replace('on ', '');
+    }
+    const [then, today, yesterday] = [new Date(time), new Date(now), new Date(now)];
+    yesterday.setDate(today.getDate() - 1);
+    const day = then.toDateString() === today.toDateString() ? 'Today'
+        : then.toDateString() === yesterday.toDateString() ? 'Yesterday'
+            : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: then.getFullYear() === today.getFullYear() ? undefined : 'numeric' }).format(then);
+
+    return `${day}, ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(then)}`;
+}
+
+/** In steps of 1000, as macOS counts. */
+export function size(bytes: number): string {
+    const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'petabyte'];
+    // From 999.5 on it would be rounded to 1000 of the smaller one.
+    const step = units.findIndex((_, index) => index === units.length - 1 || bytes < 999.5 * 1000 ** index);
+
+    return new Intl.NumberFormat('en', { style: 'unit', unit: units[step], unitDisplay: step === 0 ? 'long' : 'short', maximumSignificantDigits: 3 })
+        .format(bytes / 1000 ** step);
+}
+
+export function runTitle({ kind, set, destination }: Activity): { title: string; detail: string | null } {
+    const what = set ?? 'an unknown set';
+    const where = destination ?? 'an unknown destination';
+
+    return find({
+        backup: { title: `Backup of ${what}`, detail: `to ${where}` },
+        copy: { title: `Copy of ${what}`, detail: `to ${where}` },
+        check: { title: `Check of ${where}`, detail: set },
+        prune: { title: `Cleanup of ${where}`, detail: set },
+        purge: { title: `Removal of excluded files from ${where}`, detail: set },
+        restore: { title: `Restore from ${where}`, detail: set },
+        init: { title: `Setup of ${where}`, detail: set },
+    }, kind) ?? { title: `Something else at ${where}`, detail: set };
+}
+
+export function runResult({ kind, status, problem }: Activity): string {
+    const text = find({
+        success: kind === 'check' ? 'No errors found' : 'Done',
+        warning: 'Done, with a warning',
+        failed: 'Failed',
+        skipped: 'Skipped',
+    }, status) ?? 'Didn’t finish';
+    const why = status === 'success' ? null : problemText(problem);
+
+    return why ? `${text}: ${why}` : text;
 }

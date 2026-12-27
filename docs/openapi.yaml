@@ -124,6 +124,58 @@ paths:
           $ref: '#/components/responses/SignedOut'
         '404':
           $ref: '#/components/responses/NotFound'
+  /activity:
+    get:
+      operationId: listActivity
+      summary: What the signed-in person's own computers did, newest first
+      description: |
+        Also from computers that were disconnected. By when it started, or when it arrived if a
+        computer's clock was ahead.
+      parameters:
+        - name: computer
+          in: query
+          description: Only this computer
+          schema:
+            type: string
+            format: uuid
+        - name: result
+          in: query
+          description: |
+            `good` is what ended in `success`. `not_good` is everything else, also what was skipped
+            and words this version doesn't know.
+          schema:
+            type: string
+            enum: [good, not_good]
+        - name: before
+          in: query
+          description: The `next` of the last answer, for what comes after it
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: At most 50
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Activity'
+                  next:
+                    type: integer
+                    nullable: true
+                    description: Send it as `before` to get older ones. Null when there are none.
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /alerts:
     get:
       operationId: getAlerts
@@ -295,6 +347,48 @@ components:
               data:
                 $ref: '#/components/schemas/Connection'
   schemas:
+    Activity:
+      type: object
+      additionalProperties: false
+      required: [id, computer, kind, set, destination, status, problem, startedAt, bytesAdded]
+      properties:
+        id:
+          type: integer
+        computer:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        kind:
+          type: string
+          description: '`backup`, `copy`, `check`, `prune`, `purge`, `restore`, `init`, or something newer'
+        set:
+          type: string
+          nullable: true
+          description: The name of the backup set, or null when the computer never said it
+        destination:
+          type: string
+          nullable: true
+          description: The name of the destination, or null when the computer never said it
+        status:
+          type: string
+          description: '`success`, `warning`, `failed`, `skipped`, or something newer'
+        problem:
+          type: string
+          nullable: true
+          description: A category, as described in computer-api.yaml
+        startedAt:
+          type: string
+          format: date-time
+          description: By the computer's clock, which may have been wrong
+        bytesAdded:
+          type: integer
+          nullable: true
     AlertChoices:
       type: object
       additionalProperties: false

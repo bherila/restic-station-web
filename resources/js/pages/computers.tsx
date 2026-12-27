@@ -1,51 +1,16 @@
 import { Icon, PageHeader } from 'bwh-ui';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { api, type Computer } from '../api/client';
 import { explain } from '../problems';
+import { useRefreshed } from '../refreshed';
 import { button, card, mainButton } from '../styles';
 import { ago, isAhead, platformName, problemText } from '../words';
 
-const refreshEvery = 60_000;
+const load = async (signal: AbortSignal) => (await api('get', '/computers', { signal })).data;
 
 export function Computers() {
-    const [computers, setComputers] = useState<Computer[] | null>(null);
-    const [problem, setProblem] = useState('');
-    const [attempt, setAttempt] = useState(0);
-    const reload = () => setAttempt((count) => count + 1);
-
-    useEffect(() => {
-        let cancel = () => {};
-        const load = async () => {
-            cancel();
-            const request = new AbortController();
-            const timeout = setTimeout(() => {
-                request.abort();
-                setComputers(null);
-                setProblem(explain(new Error('Timed out')));
-            }, 20_000);
-            cancel = () => { clearTimeout(timeout); request.abort(); };
-            try {
-                const { data } = await api('get', '/computers', { signal: request.signal });
-                if (!request.signal.aborted) { setComputers(data); setProblem(''); }
-            } catch (error) {
-                if (!request.signal.aborted) { setComputers(null); setProblem(explain(error)); }
-            } finally {
-                clearTimeout(timeout);
-            }
-        };
-        void load();
-        // Not in the background, where it would keep someone signed in for as long as the tab exists.
-        const refresh = () => { if (!document.hidden) void load(); };
-        const timer = setInterval(refresh, refreshEvery);
-        document.addEventListener('visibilitychange', refresh);
-
-        return () => {
-            clearInterval(timer);
-            document.removeEventListener('visibilitychange', refresh);
-            cancel();
-        };
-    }, [attempt]);
+    const { data: computers, problem, reload } = useRefreshed(load);
 
     return (
         <>
@@ -121,6 +86,12 @@ function ComputerCard({ computer, changed }: { computer: Computer; changed: () =
                     </li>
                 ))}
             </ul>
+            {computer.lastSeenAt !== null && (
+                <a className="mt-3 mr-6 inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/activity?computer=${computer.id}`}
+                    aria-label={`History of ${computer.name}`}>
+                    History
+                </a>
+            )}
             {computer.state !== 'disconnected' && (asking ? (
                 <div className="mt-4 border-t border-stone-200 pt-4">
                     <p>Disconnect {computer.name}? It keeps backing up, but stops reporting here. What it already reported stays.</p>
