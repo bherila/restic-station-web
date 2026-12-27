@@ -77,10 +77,12 @@ final class Details
             $good[$row->set_id][(int) $row->on_day] = (int) $row->good > 0;
         }
 
-        // Without a backup on a day, it matters whether we would know of one.
+        // Without a backup on a day, it matters whether we would know of one. Only a report tells: a computer
+        // can say that the next one comes in days. Today isn't over, so a report of today is enough.
         $connected = $computer->state() === 'connected';
-        $known = fn (int $number): bool => ! $computer->more_runs
-            && ($connected || $computer->last_seen_at?->gte($starts[$number]->addDay()));
+        $known = fn (int $number): bool => ! $computer->more_runs && ($number === self::DAYS - 1
+            ? $connected && $computer->last_seen_at?->gte($starts[$number])
+            : (bool) $computer->last_seen_at?->gte($starts[$number + 1]));
 
         return fn (string $setId): array => array_map(fn (int $number): array => [
             'date' => $starts[$number]->toDateString(),

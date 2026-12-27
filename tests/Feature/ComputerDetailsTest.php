@@ -131,6 +131,24 @@ final class ComputerDetailsTest extends TestCase
         $this->assertSame(['none', 'good', 'unknown', 'unknown', 'unknown', 'unknown'], array_slice($this->days(), -6));
     }
 
+    public function test_a_report_promised_for_later_is_not_a_report(): void
+    {
+        $this->travelTo('2026-03-12T12:00:00Z');
+        $this->report([['startedAt' => '2026-03-12T01:00:00Z']], ['nextContactInSeconds' => 5 * 86400]);
+        $this->travelTo('2026-03-15T12:00:00Z');
+
+        $this->details()->assertJsonPath('data.computer.state', 'connected');
+        $this->assertSame(['none', 'good', 'unknown', 'unknown', 'unknown'], array_slice($this->days(), -5));
+
+        // Midnight is the first moment of the next day.
+        $this->computer->refresh()->update(['last_seen_at' => '2026-03-13 23:59:59']);
+        $this->assertSame(['good', 'unknown', 'unknown', 'unknown'], array_slice($this->days(), -4));
+        $this->computer->update(['last_seen_at' => '2026-03-14 00:00:00']);
+        $this->assertSame(['good', 'none', 'unknown', 'unknown'], array_slice($this->days(), -4));
+        $this->computer->update(['last_seen_at' => '2026-03-15 00:00:00']);
+        $this->assertSame(['good', 'none', 'none', 'none'], array_slice($this->days(), -4));
+    }
+
     public function test_a_history_that_is_still_arriving_leaves_days_open(): void
     {
         $this->report([['startedAt' => '2026-03-14T01:00:00Z']], ['moreRuns' => true]);
