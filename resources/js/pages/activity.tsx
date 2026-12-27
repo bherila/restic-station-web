@@ -1,5 +1,5 @@
 import { PageHeader } from 'bwh-ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type Activity as Run, api, type Computer } from '../api/client';
@@ -86,8 +86,8 @@ function History({ computer, result }: { computer: string; result: Result | null
     const end = useRef<HTMLParagraphElement>(null);
     const ended = atLeast > 1 && page?.next === null;
 
-    // The button is gone then, and the keyboard would start at the top of the page.
-    useEffect(() => { if (ended && document.activeElement === document.body) { end.current?.focus(); } }, [ended]);
+    // The button is gone then, and the keyboard would start at the top of the page. What was added stays in view.
+    useLayoutEffect(() => { if (ended && document.activeElement === document.body) { end.current?.focus({ preventScroll: true }); } }, [ended]);
 
     if (problem) {
         // From the newest again: a very long list can be what took too long.
