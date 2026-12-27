@@ -78,12 +78,13 @@ final class ActivityTest extends TestCase
             ['id' => 'c', 'status' => 'failed', 'problem' => 'storage_full'],
             ['id' => 'd', 'status' => 'skipped', 'kind' => 'copy'],
             ['id' => 'e', 'status' => 'postponed', 'kind' => 'defrost'],
+            ['id' => 'g', 'status' => 'sUccess'],
         ]);
         $other = Computer::factory()->create(['user_id' => $this->computer->user_id]);
         $this->store($other, 'f', '2026-03-01 08:00:00');
 
-        $this->assertSame(['e', 'd', 'c', 'b', 'a', 'f'], $this->shown());
-        $this->assertSame(['e', 'd', 'c', 'b'], $this->shown('?result=not_good'));
+        $this->assertSame(['g', 'e', 'd', 'c', 'b', 'a', 'f'], $this->shown());
+        $this->assertSame(['g', 'e', 'd', 'c', 'b'], $this->shown('?result=not_good'));
         $this->assertSame(['a', 'f'], $this->shown('?result=good'));
         $this->assertSame(['f'], $this->shown('?computer='.strtoupper($other->id)));
         $this->assertSame([], $this->shown('?result=not_good&computer='.$other->id));
@@ -131,6 +132,21 @@ final class ActivityTest extends TestCase
         $this->report([['id' => 'future', 'startedAt' => '2036-01-01T00:00:00Z']]);
         $this->assertSame(['new', 'future', 'old'], $this->shown());
         $this->activity()->assertJsonPath('data.1.startedAt', '2036-01-01T00:00:00Z');
+    }
+
+    public function test_what_the_version_before_stored_during_an_update_is_not_lost(): void
+    {
+        $this->store($this->computer, 'new', '2026-03-01 08:00:00');
+        foreach (range(1, 60) as $number) {
+            $this->store($this->computer, "r$number", $number === 60 ? '2036-01-01 00:00:00' : '2026-03-01 07:00:00');
+        }
+        Run::where('run_id', '!=', 'new')->update(['listed_at' => null]);
+
+        $first = $this->activity();
+        $shown = [...$this->ids($first), ...$this->shown('?before='.$first->json('next'))];
+
+        $this->assertSame(['r60', 'new', 'r59'], array_slice($shown, 0, 3));
+        $this->assertCount(61, array_unique($shown));
     }
 
     public function test_history_stays_and_keeps_its_names(): void

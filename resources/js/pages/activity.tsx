@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type Activity as Run, api, type Computer } from '../api/client';
-import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { button, card, mainButton } from '../styles';
 import { isAhead, runResult, runTitle, size, when } from '../words';
@@ -66,35 +65,23 @@ export function Activity() {
     );
 }
 
-/** Newer runs go on top of what is shown. If too many are new to connect to that, it starts over. */
-function addNewer(shown: Page | null, fresh: Page): Page {
-    const ids = new Set(fresh.data.map(({ id }) => id));
-    const older = shown?.data.filter(({ id }) => !ids.has(id)) ?? [];
-    const connected = older.length < (shown?.data.length ?? 0);
-
-    return shown && connected && older.length ? { data: [...fresh.data, ...older], next: shown.next } : fresh;
-}
-
 function History({ computer, result }: { computer: string; result: Result | null }) {
-    const load = useCallback((signal?: AbortSignal, before?: number) => api('get', '/activity', {
-        signal, query: { ...(computer && { computer }), ...(result && { result }), ...(before && { before }) },
-    }), [computer, result]);
-    const { data: page, setData: setPage, problem, reload } = useRefreshed<Page>(load, unknownComputer, addNewer);
-    const [loadingOlder, setLoadingOlder] = useState(false);
-    const [olderProblem, setOlderProblem] = useState('');
+    const [atLeast, setAtLeast] = useState(1);
+    // All of it again every time, so that a result which a computer corrects doesn't stay on the screen.
+    const load = useCallback(async (signal: AbortSignal) => {
+        const runs: Run[] = [];
+        let next: number | null = null;
+        do {
+            const page: Page = await api('get', '/activity', {
+                signal, query: { ...(computer && { computer }), ...(result && { result }), ...(next && { before: next }) },
+            });
+            runs.push(...page.data);
+            next = page.next;
+        } while (runs.length < atLeast && next !== null);
 
-    async function showOlder(before: number) {
-        setLoadingOlder(true);
-        setOlderProblem('');
-        try {
-            const older = await load(undefined, before);
-            // Unless the list started over in the meantime.
-            setPage((shown) => shown?.next === before ? { data: [...shown.data, ...older.data], next: older.next } : shown);
-        } catch (error) {
-            setOlderProblem(explain(error));
-        }
-        setLoadingOlder(false);
-    }
+        return { data: runs, next };
+    }, [computer, result, atLeast]);
+    const { data: page, problem, reload } = useRefreshed<Page>(load, unknownComputer);
 
     if (problem) {
         return (
@@ -111,14 +98,17 @@ function History({ computer, result }: { computer: string; result: Result | null
         return <p className={`mt-6 ${card}`}>{computer || result ? 'Nothing matches.' : 'Nothing yet. What your computers do shows up here once they report it.'}</p>;
     }
 
+    // Not really disabled while it loads: the keyboard would lose its place.
+    const loadingOlder = page.next !== null && page.data.length < atLeast;
+
     return (
         <>
+            <p role="status" className="sr-only">{`${page.data.length} shown`}</p>
             <ul className={`mt-6 ${card} py-2`} role="list" aria-label="Activity">
                 {page.data.map((run) => <Row key={run.id} run={run} />)}
             </ul>
-            {olderProblem && <p role="alert" className="mt-4">{olderProblem}</p>}
             {page.next !== null && (
-                <button type="button" className={`mt-4 ${button}`} disabled={loadingOlder} onClick={() => void showOlder(page.next!)}>
+                <button type="button" className={`mt-4 ${button}`} aria-disabled={loadingOlder} onClick={() => { if (!loadingOlder) { setAtLeast(page.data.length + 1); } }}>
                     {loadingOlder ? 'Loading…' : 'Show older'}
                 </button>
             )}

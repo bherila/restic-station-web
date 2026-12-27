@@ -6,6 +6,7 @@ use App\Models\Computer;
 use App\Models\Run;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /** What the signed-in person's own computers did, newest first. */
 final class ActivityController
@@ -22,6 +23,10 @@ final class ActivityController
         $computers = Computer::whereBelongsTo($request->user())
             ->when($ask['computer'] ?? null, fn ($query, string $id) => $query->whereKey(strtolower($id)))->get()->keyBy('id');
         abort_if(isset($ask['computer']) && $computers->isEmpty(), 404);
+
+        // During an update of this server, the version before this one can still store some without it.
+        Run::whereIn('computer_id', $computers->keys())->whereNull('listed_at')->toBase()
+            ->update(['listed_at' => DB::raw('case when started_at > created_at then created_at else started_at end')]);
 
         $runs = Run::whereIn('computer_id', $computers->keys())->orderByDesc('listed_at')->orderByDesc('id');
         if (isset($ask['result'])) {

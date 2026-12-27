@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-const Address = () => <output>{useLocation().search}</output>;
+const Address = () => <p data-testid="address">{useLocation().search}</p>;
 const show = (address = '/activity') => render(<MemoryRouter initialEntries={[address]}><Activity /><Address /></MemoryRouter>);
 const answer = (runs: Run[], next: number | null = null) => activity.mockImplementation(() => json({ data: runs, next }));
 const shown = () => screen.queryAllByRole('listitem').map((item) => /Set (\d+)/.exec(item.textContent!)?.[1]);
@@ -67,9 +67,11 @@ test('the filters are in the address, and the list follows them', async () => {
 
     answer([]);
     fireEvent.click(screen.getByRole('button', { name: 'Not good' }));
+    // What another filter found is gone at once.
+    expect(shown()).toEqual([]);
     await screen.findByText('Nothing matches.');
     expect(activity.mock.lastCall).toEqual([`computer=${laptop}&result=not_good`]);
-    expect(screen.getByRole('status').textContent).toBe(`?computer=${laptop}&result=not_good`);
+    expect(screen.getByTestId('address').textContent).toBe(`?computer=${laptop}&result=not_good`);
     expect(screen.getByRole('button', { name: 'Not good' }).getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } });
@@ -78,59 +80,72 @@ test('the filters are in the address, and the list follows them', async () => {
     expect(activity.mock.lastCall).toEqual(['']);
 });
 
-test('older ones are added below, and a refresh adds newer ones above', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    answer([run(9), run(8)], 8);
-    show();
-    await waitFor(() => expect(shown()).toEqual(['9', '8']));
+/** Answers like the server does, two at a time. */
+const serve = (runs: () => Run[]) => activity.mockImplementation((search) => {
+    const before = new URLSearchParams(search).get('before');
+    const from = before === null ? 0 : runs().findIndex(({ id }) => id === Number(before)) + 1;
 
-    answer([run(7), run(6)], 6);
-    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
-    await waitFor(() => expect(shown()).toEqual(['9', '8', '7', '6']));
-    expect(activity.mock.lastCall).toEqual(['before=8']);
-
-    answer([run(10), run(9)], 9);
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(shown()).toEqual(['10', '9', '8', '7', '6']);
-    answer([run(5)]);
-    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
-    await waitFor(() => expect(shown()).toEqual(['10', '9', '8', '7', '6', '5']));
-    expect(activity.mock.lastCall).toEqual(['before=6']);
-    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
-
-    // More new ones than fit in one answer: what lies between is unknown, so it starts over.
-    answer([run(99), run(98)], 98);
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(shown()).toEqual(['99', '98']);
+    return json({ data: runs().slice(from, from + 2), next: runs().length > from + 2 ? runs()[from + 1]!.id : null });
 });
 
-test('older ones that arrive after the list started over are not added', async () => {
+test('older ones are added below, and every refresh asks for all that is shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let runs = [9, 8, 7, 6, 5].map((id) => run(id, { status: 'failed' }));
+    serve(() => runs);
+    show('/activity?result=not_good');
+    await waitFor(() => expect(shown()).toEqual(['9', '8']));
+    expect(activity).toHaveBeenCalledTimes(1);
+
+    const older = screen.getByRole('button', { name: 'Show older' });
+    older.focus();
+    fireEvent.click(older);
+    expect(older.textContent).toBe('Loading…');
+    expect(older.getAttribute('aria-disabled')).toBe('true');
+    expect(shown()).toEqual(['9', '8']);
+    await waitFor(() => expect(shown()).toEqual(['9', '8', '7', '6']));
+    expect(activity.mock.lastCall).toEqual(['result=not_good&before=8']);
+    expect(document.activeElement).toBe(older);
+    expect(screen.getByRole('status').textContent).toBe('4 shown');
+
+    // Two new ones, and two that the computer corrected: they don't belong here any more.
+    runs = [run(11), run(10), ...runs.filter(({ id }) => id !== 9 && id !== 7)];
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(shown()).toEqual(['11', '10', '8', '6']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    await waitFor(() => expect(shown()).toEqual(['11', '10', '8', '6', '5']));
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+});
+
+test('it stops asking once nobody looks at it any more', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answer([run(1)]);
+    show().unmount();
+    activity.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+
+    expect(activity).not.toHaveBeenCalled();
+});
+
+test('older ones that never arrive end in an error', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     answer([run(9)], 9);
     show();
-    let finish!: (response: Response) => void;
-    activity.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Show older' }));
-    answer([run(99)], 99);
-    await act(() => vi.advanceTimersByTimeAsync(60_000));
-    await act(async () => finish(json({ data: [run(8)], next: null })));
+    const older = await screen.findByRole('button', { name: 'Show older' });
+    activity.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(older);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
 
-    expect(shown()).toEqual(['99']);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Show older' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
 });
 
 test('a failure is explained and can be tried again', async () => {
     activity.mockImplementation(() => json({}, 500));
     show();
     const again = await screen.findByRole('button', { name: 'Try again' });
-    answer([run(9)], 9);
+    answer([run(9)]);
     fireEvent.click(again);
     await waitFor(() => expect(shown()).toEqual(['9']));
-
-    activity.mockImplementation(() => json({}, 500));
-    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
-    await screen.findByRole('alert');
-    expect(shown()).toEqual(['9']);
 });
 
 test.each([404, 422])('an address with someone else’s computer says so: %s', async (status) => {
