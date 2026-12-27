@@ -12,6 +12,6 @@ class Run extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime'];
+        return ['listed_at' => 'immutable_datetime', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime'];
     }
 }

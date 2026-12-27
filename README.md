@@ -128,6 +128,16 @@ The app reads `APP_URL` for the address it shows to computers. They connect over
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
 
+## Activity
+
+**Activity** lists what someone's computers did, newest first: every backup, copy, check and cleanup, how
+it ended, and never file names. It can show one computer, or only what was or wasn't good. A skipped run
+and a word this version doesn't know count as not good.
+
+History stays when a computer is disconnected, or when its backup set or destination is gone. Their names
+stay too, except in what arrived before this screen existed. A run dated later than it arrived, from a
+clock that was ahead, is listed where it arrived.
+
 ## Alerts
 
 Someone gets an email when, on one of their computers:

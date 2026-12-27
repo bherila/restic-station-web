@@ -1,5 +1,6 @@
 import type { components, paths } from './schema';
 
+export type Activity = components['schemas']['Activity'];
 export type Alerts = components['schemas']['Alerts'];
 export type Person = components['schemas']['Person'];
 export type Computer = components['schemas']['Computer'];
@@ -23,9 +24,10 @@ type Answer<P extends keyof paths, M extends Method> = paths[P][M] extends {
     responses: { 200: { content: { 'application/json': infer Body } } };
 } ? Body : undefined;
 
-/** What an operation needs besides its path: the ids in the path, and the body. */
+/** What an operation needs besides its path: the ids in the path, what comes after the "?", and the body. */
 type Input<P extends keyof paths, M extends Method> =
     & (paths[P][M] extends { parameters: { path: infer Ids } } ? { path: Ids } : unknown)
+    & (paths[P][M] extends { parameters: { query?: infer Query } } ? { query?: Query } : unknown)
     & (paths[P][M] extends { requestBody: { content: { 'application/json': infer Body } } } ? { body: Body } : unknown);
 
 function csrfToken(): string {
@@ -37,7 +39,9 @@ function csrfToken(): string {
 export async function api<P extends keyof paths, M extends Method>(
     method: M, path: P, input: Input<P, M> & { signal?: AbortSignal },
 ): Promise<Answer<P, M>> {
-    const { path: ids = {}, body, signal } = input as { path?: Record<string, string>; body?: unknown; signal?: AbortSignal };
+    const { path: ids = {}, query = {}, body, signal } = input as {
+        path?: Record<string, string>; query?: Record<string, string | number>; body?: unknown; signal?: AbortSignal;
+    };
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (method !== 'get') {
         headers['X-XSRF-TOKEN'] = csrfToken();
@@ -47,7 +51,8 @@ export async function api<P extends keyof paths, M extends Method>(
     }
 
     const address = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(ids[name] ?? ''));
-    const response = await fetch(`/api/v1${address}`, {
+    const search = new URLSearchParams(Object.entries(query).map(([name, value]) => [name, String(value)])).toString();
+    const response = await fetch(`/api/v1${address}${search && `?${search}`}`, {
         method: method.toUpperCase(), headers, credentials: 'same-origin', signal, body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {

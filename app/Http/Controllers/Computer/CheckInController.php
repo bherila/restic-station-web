@@ -109,9 +109,11 @@ final class CheckInController
                 // Unknown now: the names stay, and nothing claims to be running.
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
+            $names = $computer->names();
             Run::upsert(
-                array_map(fn (array $run): array => $this->row($computer, $run), $report['runs']),
+                array_map(fn (array $run): array => $this->row($computer, $names, $run), $report['runs']),
                 ['computer_id', 'run_id'],
+                // Not where it is listed, nor the names it had.
                 ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
                     'files_changed', 'bytes_added', 'problem', 'updated_at'],
             );
@@ -141,21 +143,29 @@ final class CheckInController
     }
 
     /**
+     * @param  array<string, string>  $names
      * @param  array<string, mixed>  $run
      * @return array<string, mixed>
      */
-    private function row(Computer $computer, array $run): array
+    private function row(Computer $computer, array $names, array $run): array
     {
+        $setId = strtolower($run['setId']);
+        $destinationId = strtolower($run['destinationId']);
+        $startedAt = self::time($run['startedAt']);
+
         return [
             'computer_id' => $computer->id,
             'run_id' => $run['id'],
             'group_id' => $run['groupId'],
             'kind' => $run['kind'],
-            'set_id' => strtolower($run['setId']),
-            'destination_id' => strtolower($run['destinationId']),
+            'set_id' => $setId,
+            'destination_id' => $destinationId,
+            'set_name' => $names[$setId] ?? null,
+            'destination_name' => $names["$setId $destinationId"] ?? null,
             'status' => $run['status'],
             'trigger' => $run['trigger'],
-            'started_at' => self::time($run['startedAt']),
+            'started_at' => $startedAt,
+            'listed_at' => min($startedAt, now()->toDateTimeString()),
             'ended_at' => isset($run['endedAt']) ? self::time($run['endedAt']) : null,
             'files_new' => $run['filesNew'] ?? null,
             'files_changed' => $run['filesChanged'] ?? null,

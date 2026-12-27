@@ -78,6 +78,21 @@ class Computer extends Model
         };
     }
 
+    /** @return array<string, string> what its sets ("set id") and their destinations ("set id destination id") are called */
+    public function names(): array
+    {
+        $names = [];
+        foreach ($this->sets ?? [] as $set) {
+            $id = strtolower($set['id']);
+            $names[$id] = $set['name'];
+            foreach ($set['destinations'] as $destination) {
+                $names[$id.' '.strtolower($destination['id'])] = $destination['label'];
+            }
+        }
+
+        return $names;
+    }
+
     public function disconnect(): void
     {
         if ($this->disconnected_at === null) {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AlertsController;
 use App\Http\Controllers\ComputersController;
 use App\Http\Controllers\ConnectionRequestController;
@@ -22,6 +23,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/computers', [ComputersController::class, 'index']);
     Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
+
+    Route::get('/activity', ActivityController::class);
 
     Route::get('/alerts', [AlertsController::class, 'show']);
     Route::put('/alerts', [AlertsController::class, 'update']);

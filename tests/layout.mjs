@@ -15,7 +15,7 @@ try {
         const page = await browser.newPage({ viewport: { width, height: 740 } });
         await page.route('**/*', async (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (path === '/') return route.fulfill({ contentType: 'text/html', body:
+            if (path === '/' || path === '/activity') return route.fulfill({ contentType: 'text/html', body:
                 `<!doctype html><link rel="stylesheet" href="/${css}"><div id="app"></div><script type="module" src="/${script}"></script>` });
             if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
@@ -24,6 +24,10 @@ try {
                     id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                 })),
             }] } });
+            if (path === '/api/v1/activity') return route.fulfill({ json: { next: 1, data: ['success', 'failed'].map((status, id) => ({
+                id, computer: { id: 'one', name }, kind: 'backup', set: name, destination: name, status, problem: 'repository_errors',
+                startedAt: new Date(), bytesAdded: 38_000_000,
+            })) } });
             if (path.startsWith('/assets/')) return route.fulfill({ path: root + path.slice(1) });
             return route.abort();
         });
@@ -39,6 +43,13 @@ try {
                 return status.width > 0 && status.right <= innerWidth && status.top >= label.getBoundingClientRect().bottom;
             }));
         }
+
+        await page.goto('https://console.example.test/activity');
+        await page.getByRole('button', { name: 'Show older' }).waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        const chosen = page.getByRole('button', { name: 'Any result', pressed: true });
+        assert.ok(await chosen.evaluate((button) => getComputedStyle(button).color !== getComputedStyle(button).backgroundColor));
         await page.close();
     }
 } finally {
