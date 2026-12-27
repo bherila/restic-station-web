@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "93709af61dfa2e531de52fc952712e32",
+    "content-hash": "09ea49926d2e02bfdeb918a118ebe7a5",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -159,16 +159,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.35.2",
+            "version": "v0.35.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "fc498d52206a4151b899479c898c8424e72a9e20"
+                "reference": "59547064171d965802193a437ea38d0a9728d6bc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/fc498d52206a4151b899479c898c8424e72a9e20",
-                "reference": "fc498d52206a4151b899479c898c8424e72a9e20",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/59547064171d965802193a437ea38d0a9728d6bc",
+                "reference": "59547064171d965802193a437ea38d0a9728d6bc",
                 "shasum": ""
             },
             "require": {
@@ -220,20 +220,26 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-24T03:02:04+00:00"
+            "time": "2026-12-26T13:06:34+00:00",
+            "published-time": "2026-12-26T13:21:45+00:00"
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.54",
+            "version": "0.1.57",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/bherila/auth-manager.git",
+                "reference": "9afe04f3e496f9364a57c219f80986df12c07de2"
+            },
             "dist": {
                 "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.54/auth-manager-source-v0.1.54.zip",
-                "reference": "679c21143cbe131cf1707546224c219d8115698b",
-                "shasum": "e2087e7b8b36a14bee15d31c61a2f69b027d16b0"
+                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.57/auth-manager-source-v0.1.57.zip",
+                "reference": "9afe04f3e496f9364a57c219f80986df12c07de2",
+                "shasum": "28d5bc1e6953b0ced580fc1f141ab6f314c67f8a"
             },
             "require": {
                 "bherila/auth-laravel": "^0.35.1",
-                "bherila/ui": "^0.1",
+                "bherila/ui": "^0.2.1",
                 "firebase/php-jwt": "^7.3",
                 "laravel/framework": "^13.46.0",
                 "laravel/passport": "^13.13",
@@ -244,6 +250,14 @@
                 "symfony/http-client": "^8.2"
             },
             "type": "project",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "BWH\\AuthManager\\Providers\\EmbeddedServiceProvider"
+                    ],
+                    "dont-discover": []
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "BWH\\AuthManager\\": "app/",
@@ -257,16 +271,16 @@
         },
         {
             "name": "bherila/ui",
-            "version": "v0.1.1",
+            "version": "v0.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/ui.git",
-                "reference": "01f09ee7a8832e98ea2c40be74bcc80a7a4d425c"
+                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/ui/zipball/01f09ee7a8832e98ea2c40be74bcc80a7a4d425c",
-                "reference": "01f09ee7a8832e98ea2c40be74bcc80a7a4d425c",
+                "url": "https://api.github.com/repos/bherila/ui/zipball/72c4c1dbe55687287e1bf12dadb695e4c1346a73",
+                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73",
                 "shasum": ""
             },
             "require": {
@@ -301,7 +315,8 @@
                 "issues": "https://github.com/bherila/ui/issues",
                 "source": "https://github.com/bherila/ui"
             },
-            "time": "2026-12-24T09:15:06+00:00"
+            "time": "2026-12-24T20:00:26+00:00",
+            "published-time": "2026-12-24T20:00:37+00:00"
         },
         {
             "name": "brick/math",
@@ -3053,16 +3068,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.16.1",
+            "version": "3.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766"
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/c4507bf22f272f3d632e77322a5e17a86f1de766",
-                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/05dde16e4a413e72ac500454b4890fb5e4c27057",
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057",
                 "shasum": ""
             },
             "require": {
@@ -3151,7 +3166,8 @@
                     "type": "opencollective"
                 }
             ],
-            "time": "2026-12-21T21:25:25+00:00"
+            "time": "2026-12-26T11:48:04+00:00",
+            "published-time": "2026-12-26T11:58:22+00:00"
         },
         {
             "name": "nette/schema",
@@ -12439,5 +12455,5 @@
         "php": "^8.5"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.11.0"
 }
