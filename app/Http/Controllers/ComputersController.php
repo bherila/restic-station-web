@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Computers\Details;
 use App\Computers\Overdue;
 use App\Models\Computer;
 use App\Models\Run;
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,32 +21,28 @@ final class ComputersController
         $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
 
-        return response()->json(['data' => $computers->map(function (Computer $computer) use ($last): array {
-            $state = $computer->state();
-            $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
+        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last))->all()]);
+    }
 
-            return [
-                'id' => $computer->id,
-                'name' => $computer->name,
-                'platform' => $computer->platform,
-                'version' => $computer->version,
-                'state' => $state,
-                'silentAfterDays' => $computer->silent_after_days,
-                'connectedAt' => $computer->created_at->toIso8601ZuluString(),
-                'partialConfiguration' => (bool) $computer->partial_configuration,
-                'moreRuns' => (bool) $computer->more_runs,
-                'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
-                'needsAttention' => (bool) $computer->needs_attention,
-                'sets' => array_map(fn (array $set): array => [
-                    'id' => $set['id'],
-                    'name' => $set['name'],
-                    'needsAttention' => $set['needsAttention'],
-                    'running' => $set['running'],
-                    'overdue' => $overdue->summary($set),
-                    'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
-                ], $computer->sets ?? []),
-            ];
-        })->all()]);
+    public function show(Request $request, string $id): JsonResponse
+    {
+        $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
+        $input = $request->validate(['dayStarts' => ['bail', 'required', 'string', 'regex:/^\d{1,10}(,\d{1,10}){13}$/D', function (string $name, string $value, Closure $fail): void {
+            $starts = array_map(intval(...), explode(',', $value));
+            for ($day = 1; $day < count($starts); $day++) {
+                if ($starts[$day] <= $starts[$day - 1]) {
+                    $fail('Each day has to begin after the one before.');
+
+                    return;
+                }
+            }
+        }]]);
+        $dayStarts = array_map(intval(...), explode(',', $input['dayStarts']));
+
+        return response()->json(['data' => [
+            'computer' => $this->describe($computer, $this->lastBackups(new Collection([$computer]))),
+            'sets' => Details::sets($computer, $dayStarts),
+        ]]);
     }
 
     public function update(Request $request, string $id): Response
@@ -65,6 +63,38 @@ final class ComputersController
     }
 
     /**
+     * @param  array<string, array<string, mixed>>  $last
+     * @return array<string, mixed>
+     */
+    private function describe(Computer $computer, array $last): array
+    {
+        $state = $computer->state();
+        $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
+
+        return [
+            'id' => $computer->id,
+            'name' => $computer->name,
+            'platform' => $computer->platform,
+            'version' => $computer->version,
+            'state' => $state,
+            'silentAfterDays' => $computer->silent_after_days,
+            'connectedAt' => $computer->created_at->toIso8601ZuluString(),
+            'partialConfiguration' => (bool) $computer->partial_configuration,
+            'moreRuns' => (bool) $computer->more_runs,
+            'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
+            'needsAttention' => (bool) $computer->needs_attention,
+            'sets' => array_map(fn (array $set): array => [
+                'id' => $set['id'],
+                'name' => $set['name'],
+                'needsAttention' => $set['needsAttention'],
+                'running' => $set['running'],
+                'overdue' => $overdue->summary($set),
+                'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
+            ], $computer->sets ?? []),
+        ];
+    }
+
+    /**
      * The last one that arrived. A computer sends them in the order they ended, so a clock that was
      * once years ahead can't hide every failure after it.
      *
@@ -77,10 +107,6 @@ final class ComputersController
             ->groupBy('computer_id', 'set_id');
 
         return Run::whereIn('id', $last)->get()
-            ->mapWithKeys(fn (Run $run): array => [$run->computer_id.' '.$run->set_id => [
-                'status' => $run->status,
-                'startedAt' => $run->started_at->toIso8601ZuluString(),
-                'problem' => $run->problem,
-            ]])->all();
+            ->mapWithKeys(fn (Run $run): array => [$run->computer_id.' '.$run->set_id => $run->summary()])->all();
     }
 }

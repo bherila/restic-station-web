@@ -65,7 +65,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** More about one of the signed-in person's own computers */
+        get: operations["getComputer"];
         put?: never;
         post?: never;
         /** End a computer's access. Its history stays, and it keeps backing up. */
@@ -294,16 +295,56 @@ export interface components {
                     /** Format: date-time */
                     lastSuccessAt: string | null;
                 }[];
-                lastBackup: {
-                    /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
-                    status: string;
-                    /** Format: date-time */
-                    startedAt: string;
-                    /** @description A category, as described in computer-api.yaml */
-                    problem: string | null;
-                } | null;
+                lastBackup: components["schemas"]["LastRun"];
             }[];
         };
+        ComputerDetails: {
+            computer: components["schemas"]["Computer"];
+            /** @description More about the computer's sets, in the same order */
+            sets: {
+                /** @description As described in computer-api.yaml, in the computer's own time zone */
+                schedule: {
+                    kind: string;
+                    minutes: number | null;
+                    minute: number | null;
+                    hour: number | null;
+                    weekday: number | null;
+                };
+                /**
+                 * Format: date-time
+                 * @description When the computer said that the next backup is due. Null when it didn't.
+                 */
+                nextDue: string | null;
+                /**
+                 * @description One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+                 *     others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+                 *     enough from the computer to rule one out.
+                 */
+                days: ("good" | "not_good" | "none" | "unknown")[];
+                destinations: {
+                    /** Format: uuid */
+                    id: string;
+                    label: string;
+                    /** @description Backups go to this one. The others get copies. */
+                    primary: boolean;
+                    /** @description What the computer said at its last check-in. Null when it isn't known. */
+                    reachable: boolean | null;
+                    last: components["schemas"]["LastRun"];
+                    /** Format: date-time */
+                    lastGoodAt: string | null;
+                    lastCheck: components["schemas"]["LastRun"];
+                }[];
+            }[];
+        };
+        /** @description The last one that arrived, or null when there is none */
+        LastRun: {
+            /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
+            status: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** @description A category, as described in computer-api.yaml */
+            problem: string | null;
+        } | null;
         Person: {
             name: string;
             /** Format: email */
@@ -462,6 +503,39 @@ export interface operations {
                 };
             };
             401: components["responses"]["SignedOut"];
+        };
+    };
+    getComputer: {
+        parameters: {
+            query: {
+                /**
+                 * @description When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+                 *     1970. The browser knows, and the server doesn't need to know the browser's time zone.
+                 */
+                dayStarts: number[];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Also when it was disconnected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ComputerDetails"];
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
         };
     };
     disconnectComputer: {

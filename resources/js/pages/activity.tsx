@@ -1,11 +1,12 @@
-import { Icon, PageHeader } from 'bwh-ui';
-import { useCallback, useEffect, useState } from 'react';
+import { PageHeader } from 'bwh-ui';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type Activity as Run, api, type Computer } from '../api/client';
+import { LoadProblem } from '../load-problem';
 import { useRefreshed } from '../refreshed';
+import { RunRow } from '../run-row';
 import { button, card, mainButton } from '../styles';
-import { isAhead, runResult, runTitle, size, when } from '../words';
 
 type Result = 'good' | 'not_good';
 type Page = { data: Run[]; next: number | null };
@@ -82,14 +83,15 @@ function History({ computer, result }: { computer: string; result: Result | null
         return { data: runs, next };
     }, [computer, result, atLeast]);
     const { data: page, problem, reload } = useRefreshed<Page>(load, unknownComputer);
+    const end = useRef<HTMLParagraphElement>(null);
+    const ended = atLeast > 1 && page?.next === null;
+
+    // The button is gone then, and the keyboard would start at the top of the page. What was added stays in view.
+    useLayoutEffect(() => { if (ended && document.activeElement === document.body) { end.current?.focus({ preventScroll: true }); } }, [ended]);
 
     if (problem) {
-        return (
-            <div role="alert" className="mt-6 flex flex-wrap items-center gap-4">
-                <p>{problem}</p>
-                <button type="button" className={button} onClick={reload}>Try again</button>
-            </div>
-        );
+        // From the newest again: a very long list can be what took too long.
+        return <LoadProblem problem={problem} again={() => { setAtLeast(1); reload(); }} />;
     }
     if (page === null) {
         return <p role="status" className="mt-6">Loading…</p>;
@@ -105,33 +107,14 @@ function History({ computer, result }: { computer: string; result: Result | null
         <>
             <p role="status" className="sr-only">{`${page.data.length} shown`}</p>
             <ul className={`mt-6 ${card} py-2`} role="list" aria-label="Activity">
-                {page.data.map((run) => <Row key={run.id} run={run} />)}
+                {page.data.map((run) => <RunRow key={run.id} run={run} />)}
             </ul>
             {page.next !== null && (
                 <button type="button" className={`mt-4 ${button}`} aria-disabled={loadingOlder} onClick={() => { if (!loadingOlder) { setAtLeast(page.data.length + 1); } }}>
                     {loadingOlder ? 'Loading…' : 'Show older'}
                 </button>
             )}
+            {ended && <p ref={end} tabIndex={-1} className="mt-4">That’s everything.</p>}
         </>
-    );
-}
-
-function Row({ run }: { run: Run }) {
-    const { title, detail } = runTitle(run);
-    const good = run.status === 'success';
-
-    return (
-        <li className="grid gap-x-6 gap-y-1 border-t border-stone-200 py-3 first:border-t-0 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_7rem]">
-            <span className="wrap-anywhere">
-                <span className="block font-semibold">{title}</span>
-                <span className="block text-sm text-stone-600">{[run.computer.name, detail].filter(Boolean).join(' · ')}</span>
-            </span>
-            <time dateTime={run.startedAt} className={isAhead(run.startedAt) ? 'font-semibold text-red-800' : ''}>{when(run.startedAt)}</time>
-            <span className={`flex items-start gap-2 ${good ? '' : 'font-semibold text-red-800'}`}>
-                <Icon name={good ? 'circle-check' : 'flag'} className="mt-1 size-4 shrink-0" />
-                {runResult(run)}
-            </span>
-            {run.bytesAdded !== null && <span className="text-sm text-stone-600 md:text-right md:text-base">{size(run.bytesAdded)} added</span>}
-        </li>
     );
 }

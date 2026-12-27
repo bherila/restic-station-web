@@ -108,17 +108,10 @@ test('text from a computer is only ever text', async () => {
     expect(document.querySelector('img')).toBeNull();
 });
 
-test('disconnecting asks first', async () => {
+test('each computer leads to its page', async () => {
     await showComputers(laptop);
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect sams-laptop' }));
-    expect(answers).toHaveBeenCalledTimes(1);
 
-    answers.mockImplementation((method) => method === 'DELETE' ? new Response(null, { status: 204 }) : json({ data: [{ ...laptop, state: 'disconnected' }] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-
-    await screen.findByText('Disconnected. It no longer reports here.');
-    expect(answers.mock.calls[1]).toEqual(['DELETE', `/api/v1/computers/${laptop.id}`, undefined]);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('link', { name: 'sams-laptop' }).getAttribute('href')).toBe(`/computers/${laptop.id}`);
 });
 
 test('a failed request can be tried again', async () => {

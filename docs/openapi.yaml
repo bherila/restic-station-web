@@ -84,6 +84,45 @@ paths:
         '401':
           $ref: '#/components/responses/SignedOut'
   /computers/{id}:
+    get:
+      operationId: getComputer
+      summary: More about one of the signed-in person's own computers
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: dayStarts
+          in: query
+          required: true
+          description: |
+            When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+            1970. The browser knows, and the server doesn't need to know the browser's time zone.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 14
+            maxItems: 14
+            items:
+              type: integer
+              minimum: 0
+              maximum: 9999999999
+      responses:
+        '200':
+          description: Also when it was disconnected
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComputerDetails'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
     patch:
       operationId: updateComputer
       summary: Change what the console does for one computer. The computer itself doesn't change.
@@ -525,21 +564,102 @@ components:
                       format: date-time
                       nullable: true
               lastBackup:
+                $ref: '#/components/schemas/LastRun'
+    ComputerDetails:
+      type: object
+      additionalProperties: false
+      required: [computer, sets]
+      properties:
+        computer:
+          $ref: '#/components/schemas/Computer'
+        sets:
+          type: array
+          description: More about the computer's sets, in the same order
+          items:
+            type: object
+            additionalProperties: false
+            required: [schedule, nextDue, days, destinations]
+            properties:
+              schedule:
                 type: object
-                nullable: true
                 additionalProperties: false
-                required: [status, startedAt, problem]
+                required: [kind, minutes, minute, hour, weekday]
+                description: As described in computer-api.yaml, in the computer's own time zone
                 properties:
-                  status:
+                  kind:
                     type: string
-                    description: '`success`, `warning`, `failed`, `skipped`, or something newer'
-                  startedAt:
-                    type: string
-                    format: date-time
-                  problem:
-                    type: string
+                  minutes:
+                    type: integer
                     nullable: true
-                    description: A category, as described in computer-api.yaml
+                  minute:
+                    type: integer
+                    nullable: true
+                  hour:
+                    type: integer
+                    nullable: true
+                  weekday:
+                    type: integer
+                    nullable: true
+              nextDue:
+                type: string
+                format: date-time
+                nullable: true
+                description: When the computer said that the next backup is due. Null when it didn't.
+              days:
+                type: array
+                minItems: 14
+                maxItems: 14
+                description: |
+                  One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+                  others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+                  enough from the computer to rule one out.
+                items:
+                  type: string
+                  enum: [good, not_good, none, unknown]
+              destinations:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, label, primary, reachable, last, lastGoodAt, lastCheck]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    label:
+                      type: string
+                    primary:
+                      type: boolean
+                      description: Backups go to this one. The others get copies.
+                    reachable:
+                      type: boolean
+                      nullable: true
+                      description: What the computer said at its last check-in. Null when it isn't known.
+                    last:
+                      $ref: '#/components/schemas/LastRun'
+                    lastGoodAt:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    lastCheck:
+                      $ref: '#/components/schemas/LastRun'
+    LastRun:
+      type: object
+      nullable: true
+      description: The last one that arrived, or null when there is none
+      additionalProperties: false
+      required: [status, startedAt, problem]
+      properties:
+        status:
+          type: string
+          description: '`success`, `warning`, `failed`, `skipped`, or something newer'
+        startedAt:
+          type: string
+          format: date-time
+        problem:
+          type: string
+          nullable: true
+          description: A category, as described in computer-api.yaml
     Person:
       type: object
       additionalProperties: false

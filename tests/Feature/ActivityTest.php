@@ -136,16 +136,17 @@ final class ActivityTest extends TestCase
 
     public function test_what_the_version_before_stored_during_an_update_is_not_lost(): void
     {
-        $this->store($this->computer, 'new', '2026-03-01 08:00:00');
+        $this->store($this->computer, 'new', '2026-03-01 11:00:00');
         foreach (range(1, 60) as $number) {
             $this->store($this->computer, "r$number", $number === 60 ? '2036-01-01 00:00:00' : '2026-03-01 07:00:00');
         }
-        Run::where('run_id', '!=', 'new')->update(['listed_at' => null]);
+        // The one from a clock that was ahead arrived before the new one happened.
+        Run::where('run_id', '!=', 'new')->update(['listed_at' => null, 'created_at' => '2026-03-01 10:00:00']);
 
         $first = $this->activity();
         $shown = [...$this->ids($first), ...$this->shown('?before='.$first->json('next'))];
 
-        $this->assertSame(['r60', 'new', 'r59'], array_slice($shown, 0, 3));
+        $this->assertSame(['new', 'r60', 'r59'], array_slice($shown, 0, 3));
         $this->assertCount(61, array_unique($shown));
     }
 

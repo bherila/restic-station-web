@@ -15,7 +15,7 @@ try {
         const page = await browser.newPage({ viewport: { width, height: 740 } });
         await page.route('**/*', async (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (path === '/' || path === '/activity') return route.fulfill({ contentType: 'text/html', body:
+            if (['/', '/activity', '/computers/one'].includes(path)) return route.fulfill({ contentType: 'text/html', body:
                 `<!doctype html><link rel="stylesheet" href="/${css}"><div id="app"></div><script type="module" src="/${script}"></script>` });
             if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
@@ -24,6 +24,14 @@ try {
                     id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                 })),
             }] } });
+            const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
+            if (path === '/api/v1/computers/one') return route.fulfill({ json: { data: {
+                computer: { name, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
+                    sets: [{ id: 'set', name, lastBackup: last, overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
+                sets: [{ schedule: { kind: 'daily', hour: 1, minute: 0 }, nextDue: new Date(),
+                    days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
+                    destinations: [{ id: 'one', label: name, primary: true, reachable: false, last, lastGoodAt: null, lastCheck: last }] }],
+            } } });
             if (path === '/api/v1/activity') return route.fulfill({ json: { next: 1, data: ['success', 'failed'].map((status, id) => ({
                 id, computer: { id: 'one', name }, kind: 'backup', set: name, destination: name, status, problem: 'repository_errors',
                 startedAt: new Date(), bytesAdded: 38_000_000,
@@ -50,6 +58,14 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         const chosen = page.getByRole('button', { name: 'Any result', pressed: true });
         assert.ok(await chosen.evaluate((button) => getComputedStyle(button).color !== getComputedStyle(button).backgroundColor));
+
+        await page.goto('https://console.example.test/computers/one');
+        await page.getByRole('link', { name: 'All activity of this computer' }).waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        // The four kinds of day differ in height, not only in colour.
+        const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
+        assert.equal(new Set(heights).size, 4);
         await page.close();
     }
 } finally {

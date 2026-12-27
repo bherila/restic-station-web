@@ -128,6 +128,17 @@ The app reads `APP_URL` for the address it shows to computers. They connect over
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
 
+## The page of one computer
+
+Each name under **Computers** leads to a page with that computer's backup sets: the schedule, when the next
+backup is due, how the last 14 days went, and for each destination the last good backup or copy and the
+last check. The computer can be disconnected there.
+
+A day counts as backed up when at least one backup went well, and "didn't go well" when there were only
+others. A day without any says "no backup", or "not heard from" when the computer hasn't reported since or
+couldn't read its own history, so that silence never looks like an answer. Days begin at midnight where
+the reader is.
+
 ## Activity
 
 **Activity** lists what someone's computers did, newest first: every backup, copy, check and cleanup, how
