@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Computers;
+
+use App\Models\Computer;
+use App\Models\Run;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+
+/** What the page of one computer shows about its backup sets, beyond the list of all computers. */
+final class Details
+{
+    private const int DAYS = 14;
+
+    /** @return list<array<string, mixed>> in the order of the computer's sets */
+    public static function sets(Computer $computer, string $timeZone): array
+    {
+        $days = self::days($computer, $timeZone);
+        $last = self::last($computer->runs()->getQuery());
+        $good = self::last($computer->runs()->getQuery()->where('status', 'success'));
+
+        return array_map(function (array $set) use ($days, $last, $good): array {
+            $id = strtolower($set['id']);
+
+            return [
+                'schedule' => ['kind' => $set['schedule']['kind'], ...array_map(
+                    fn (string $part): ?int => isset($set['schedule'][$part]) ? (int) $set['schedule'][$part] : null,
+                    ['minutes' => 'minutes', 'minute' => 'minute', 'hour' => 'hour', 'weekday' => 'weekday'],
+                )],
+                'nextDue' => $set['nextDue'] ?? null,
+                'days' => $days($id),
+                'destinations' => array_map(function (array $destination) use ($id, $last, $good): array {
+                    $where = $id.' '.strtolower($destination['id']);
+                    $kind = $destination['primary'] ? 'backup' : 'copy';
+
+                    return [
+                        'id' => $destination['id'],
+                        'label' => $destination['label'],
+                        'primary' => $destination['primary'],
+                        'reachable' => $destination['reachable'] ?? null,
+                        'last' => ($last["$kind $where"] ?? null)?->summary(),
+                        'lastGoodAt' => ($good["$kind $where"] ?? null)?->summary()['startedAt'],
+                        'lastCheck' => ($last["check $where"] ?? null)?->summary(),
+                    ];
+                }, $set['destinations']),
+            ];
+        }, $computer->sets ?? []);
+    }
+
+    /**
+     * The last ones that arrived, as everywhere: a clock that was once ahead must not hide what came after.
+     *
+     * @param  Builder<Run>  $runs
+     * @return array<string, Run> by kind, set id and destination id
+     */
+    private static function last(Builder $runs): array
+    {
+        $ids = $runs->selectRaw('max(id)')->whereIn('kind', ['backup', 'copy', 'check'])->groupBy('kind', 'set_id', 'destination_id');
+
+        return Run::whereIn('id', $ids)->get()->keyBy(fn (Run $run): string => "$run->kind $run->set_id $run->destination_id")->all();
+    }
+
+    /** @return callable(string): list<array{date: string, state: string}> for a set id */
+    private static function days(Computer $computer, string $timeZone): callable
+    {
+        $today = CarbonImmutable::now($timeZone)->startOfDay();
+        $starts = array_map(fn (int $ago): CarbonImmutable => $today->subDays($ago)->startOfDay(), range(self::DAYS - 1, 0));
+
+        // Counted by the database: a set can run every few minutes.
+        $day = 'case '.implode(' ', array_map(fn (int $number): string => "when listed_at >= ? then $number", array_reverse(array_keys($starts)))).' end';
+        Run::listOlder([$computer->id]);
+        $good = [];
+        $rows = $computer->runs()->where('kind', 'backup')->where('listed_at', '>=', self::stored($starts[0]))
+            ->selectRaw("set_id, $day as on_day, sum(case when status = 'success' then 1 else 0 end) as good", array_map(self::stored(...), array_reverse($starts)))
+            ->groupBy('set_id', 'on_day')->toBase()->get();
+        foreach ($rows as $row) {
+            $good[$row->set_id][(int) $row->on_day] = (int) $row->good > 0;
+        }
+
+        // Without a backup on a day, it matters whether we would know of one.
+        $connected = $computer->state() === 'connected';
+        $known = fn (int $number): bool => ! $computer->more_runs
+            && ($connected || $computer->last_seen_at?->gte($starts[$number]->addDay()));
+
+        return fn (string $setId): array => array_map(fn (int $number): array => [
+            'date' => $starts[$number]->toDateString(),
+            'state' => match ($good[$setId][$number] ?? null) {
+                true => 'good',
+                false => 'not_good',
+                null => $known($number) ? 'none' : 'unknown',
+            },
+        ], array_keys($starts));
+    }
+
+    private static function stored(CarbonImmutable $time): string
+    {
+        return $time->utc()->toDateTimeString();
+    }
+}

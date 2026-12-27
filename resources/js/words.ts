@@ -1,4 +1,6 @@
-import type { Activity } from './api/client';
+import type { Activity, ComputerDetails } from './api/client';
+
+type Schedule = ComputerDetails['sets'][number]['schedule'];
 
 /** Null for a word that this version doesn't know, also when JavaScript would find it on every object. */
 function find<T>(words: Record<string, T>, word: string): T | null {
@@ -46,18 +48,40 @@ export function ago(time: string, now = Date.now()): string {
     return step ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-Math.floor(seconds / step[1]), step[0]) : 'just now';
 }
 
-/** Like "Yesterday, 22:41", in the time zone of whoever looks. */
-export function when(time: string, now = Date.now()): string {
-    if (isAhead(time, now)) {
-        return ago(time, now).replace('on ', '');
-    }
-    const [then, today, yesterday] = [new Date(time), new Date(now), new Date(now)];
-    yesterday.setDate(today.getDate() - 1);
-    const day = then.toDateString() === today.toDateString() ? 'Today'
-        : then.toDateString() === yesterday.toDateString() ? 'Yesterday'
-            : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: then.getFullYear() === today.getFullYear() ? undefined : 'numeric' }).format(then);
+const clock = (options: Intl.DateTimeFormatOptions = {}) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', ...options });
 
-    return `${day}, ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(then)}`;
+/** Like "Yesterday, 22:41" or "Tomorrow, 21:00", in the time zone of whoever looks. */
+export function dayAndTime(time: string, now = Date.now()): string {
+    const [then, today] = [new Date(time), new Date(now)];
+    const named = ['Yesterday', 'Today', 'Tomorrow'].find((_, index) => {
+        const day = new Date(now);
+        day.setDate(today.getDate() + index - 1);
+
+        return day.toDateString() === then.toDateString();
+    });
+    const year = then.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+
+    return `${named ?? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year }).format(then)}, ${clock().format(then)}`;
+}
+
+/** When something happened. That can't be in the future. */
+export function when(time: string, now = Date.now()): string {
+    return isAhead(time, now) ? ago(time, now).replace('on ', '') : dayAndTime(time, now);
+}
+
+/** Like "Every day at 21:00", in the computer's time zone. */
+export function scheduleText({ kind, minutes, minute, hour, weekday }: Schedule): string {
+    const valid = (value: number | null, from: number, to: number): value is number => value !== null && value >= from && value <= to;
+    const inZone = { timeZone: 'UTC' };
+    const at = valid(hour, 0, 23) && valid(minute, 0, 59) ? clock(inZone).format(Date.UTC(2023, 0, 1, hour, minute)) : null;
+    // 1 January 2023 was a Sunday, which is 1 here.
+    const day = valid(weekday, 1, 7) ? new Intl.DateTimeFormat('en', { weekday: 'long', ...inZone }).format(Date.UTC(2023, 0, weekday)) : null;
+
+    return (kind === 'everyMinutes' && valid(minutes, 1, Infinity) && (minutes === 1 ? 'Every minute' : `Every ${minutes} minutes`))
+        || (kind === 'hourly' && valid(minute, 0, 59) && (minute === 0 ? 'Every hour, on the hour' : `Every hour, ${minute} minutes past`))
+        || (kind === 'daily' && at && `Every day at ${at}`)
+        || (kind === 'weekly' && at && day && `Every ${day} at ${at}`)
+        || 'On a schedule that this version doesn’t know';
 }
 
 /** In steps of 1000, as macOS counts. */

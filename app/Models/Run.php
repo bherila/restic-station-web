@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /** One finished backup, copy, check or cleanup, as a computer reported it. */
 #[Unguarded]
@@ -13,5 +14,22 @@ class Run extends Model
     protected function casts(): array
     {
         return ['listed_at' => 'immutable_datetime', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime'];
+    }
+
+    /** @return array{status: string, startedAt: string, problem: ?string} */
+    public function summary(): array
+    {
+        return ['status' => $this->status, 'startedAt' => $this->started_at->toIso8601ZuluString(), 'problem' => $this->problem];
+    }
+
+    /**
+     * During an update of this server, the version before `listed_at` can still store runs without it. Gives those their place.
+     *
+     * @param  iterable<string>  $computerIds
+     */
+    public static function listOlder(iterable $computerIds): void
+    {
+        self::whereIn('computer_id', $computerIds)->whereNull('listed_at')->toBase()
+            ->update(['listed_at' => DB::raw('case when started_at > created_at then created_at else started_at end')]);
     }
 }

@@ -1,6 +1,7 @@
 import type { components, paths } from './schema';
 
 export type Activity = components['schemas']['Activity'];
+export type ComputerDetails = components['schemas']['ComputerDetails'];
 export type Alerts = components['schemas']['Alerts'];
 export type Person = components['schemas']['Person'];
 export type Computer = components['schemas']['Computer'];

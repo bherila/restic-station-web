@@ -115,6 +115,7 @@ test('older ones are added below, and every refresh asks for all that is shown',
     fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
     await waitFor(() => expect(shown()).toEqual(['11', '10', '8', '6', '5']));
     expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    expect(document.activeElement?.textContent).toBe('That’s everything.');
 });
 
 test('it stops asking once nobody looks at it any more', async () => {
@@ -136,7 +137,12 @@ test('older ones that never arrive end in an error', async () => {
     fireEvent.click(older);
     await act(() => vi.advanceTimersByTimeAsync(20_000));
 
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // Not all of it again: that may be what took too long.
+    answer([run(10)], 10);
+    activity.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(shown()).toEqual(['10']));
+    expect(activity).toHaveBeenCalledTimes(1);
 });
 
 test('a failure is explained and can be tried again', async () => {

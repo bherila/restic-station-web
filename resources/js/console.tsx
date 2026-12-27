@@ -7,6 +7,7 @@ import { leaveFor } from './navigate';
 import { Activity } from './pages/activity';
 import { AddComputer } from './pages/add-computer';
 import { Alerts } from './pages/alerts';
+import { ComputerPage } from './pages/computer';
 import { Computers } from './pages/computers';
 import { NotFound } from './pages/not-found';
 import { button } from './styles';
@@ -100,6 +101,7 @@ export function Console() {
                     <Routes>
                         <Route path="/" element={<Computers />} />
                         <Route path="/computers/add" element={<AddComputer />} />
+                        <Route path="/computers/:id" element={<ComputerPage />} />
                         <Route path="/activity" element={<Activity />} />
                         <Route path="/alerts" element={<Alerts />} />
                         <Route path="*" element={<NotFound />} />

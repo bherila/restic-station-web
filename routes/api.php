@@ -21,6 +21,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/me', MeController::class)->name('api.me');
 
     Route::get('/computers', [ComputersController::class, 'index']);
+    Route::get('/computers/{id}', [ComputersController::class, 'show'])->whereUuid('id');
     Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
 
