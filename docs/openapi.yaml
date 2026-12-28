@@ -560,7 +560,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, needsAttention, running, lastBackup, overdue]
+            required: [id, name, needsAttention, running, lastBackup, overdue, failing]
             properties:
               id:
                 type: string
@@ -589,6 +589,32 @@ components:
                       type: string
                       format: date-time
                       nullable: true
+              failing:
+                type: array
+                description: |
+                  Destinations whose last copy didn't go well, or whose last check found errors, independent of
+                  email preferences. The last backup says nothing about these. Skipped copies and checks that
+                  couldn't run don't count.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [kind, destination, status, startedAt, problem]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [copy, check]
+                    destination:
+                      type: string
+                    status:
+                      type: string
+                      description: As in `LastRun`, but never `success` or `skipped`
+                    startedAt:
+                      type: string
+                      format: date-time
+                    problem:
+                      type: string
+                      nullable: true
+                      description: A category, as described in computer-api.yaml
               lastBackup:
                 $ref: '#/components/schemas/LastRun'
               days:

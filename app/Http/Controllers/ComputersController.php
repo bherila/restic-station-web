@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Computers\Days;
 use App\Computers\Details;
+use App\Computers\Failing;
 use App\Computers\Overdue;
 use App\Models\Computer;
 use App\Models\Run;
@@ -21,9 +22,10 @@ final class ComputersController
     {
         $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
+        $failing = new Failing($computers);
         $days = $request->has('dayStarts') ? new Days($computers, $this->dayStarts($request)) : null;
 
-        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last, $days))->all()]);
+        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last, $failing, $days))->all()]);
     }
 
     public function show(Request $request, string $id): JsonResponse
@@ -33,7 +35,7 @@ final class ComputersController
         $days = new Days($only, $this->dayStarts($request));
 
         return response()->json(['data' => [
-            'computer' => $this->describe($computer, $this->lastBackups($only)),
+            'computer' => $this->describe($computer, $this->lastBackups($only), new Failing($only)),
             'sets' => Details::sets($computer, $days),
         ]]);
     }
@@ -76,7 +78,7 @@ final class ComputersController
      * @param  array<string, array<string, mixed>>  $last
      * @return array<string, mixed>
      */
-    private function describe(Computer $computer, array $last, ?Days $days = null): array
+    private function describe(Computer $computer, array $last, Failing $failing, ?Days $days = null): array
     {
         $state = $computer->state();
         $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
@@ -99,6 +101,7 @@ final class ComputersController
                 'needsAttention' => $set['needsAttention'],
                 'running' => $set['running'],
                 'overdue' => $overdue->summary($set),
+                'failing' => $failing->of($computer, $set),
                 'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
                 ...($days === null ? [] : ['days' => $days->of($computer, $set['id'])]),
             ], $computer->sets ?? []),

@@ -147,6 +147,40 @@ final class ComputerDetailsTest extends TestCase
         $this->assertSame([10], array_keys($this->list($this->dayStarts('Pacific/Auckland'))->json('data.0.sets.0.days'), 'good'));
     }
 
+    public function test_a_good_backup_does_not_hide_a_failed_copy_or_a_damaged_repository(): void
+    {
+        $copy = ['kind' => 'copy', 'destinationId' => self::CLOUD];
+        $check = ['kind' => 'check', 'startedAt' => '2026-03-15T08:00:00Z'];
+        $damaged = [...$check, 'status' => 'failed', 'problem' => 'repository_errors'];
+        $failing = fn (): array => $this->list($this->dayStarts('UTC'))->json('data.0.sets.0.failing');
+
+        $this->report([[...$copy, 'status' => 'failed', 'problem' => 'storage_full'], $damaged, [...$damaged, 'destinationId' => self::CLOUD], []]);
+        $all = [
+            ['kind' => 'check', 'destination' => 'Office', 'status' => 'failed', 'startedAt' => '2026-03-15T08:00:00Z', 'problem' => 'repository_errors'],
+            ['kind' => 'copy', 'destination' => 'Cloud', 'status' => 'failed', 'startedAt' => '2026-03-15T09:00:00Z', 'problem' => 'storage_full'],
+            ['kind' => 'check', 'destination' => 'Cloud', 'status' => 'failed', 'startedAt' => '2026-03-15T08:00:00Z', 'problem' => 'repository_errors'],
+        ];
+        $this->assertSame($all, $failing());
+        $this->assertSame($all, $this->details()->json('data.computer.sets.0.failing'));
+
+        // The same set on another computer of the same person, where nothing is wrong.
+        Computer::factory()->for($this->computer->user)->create(['name' => 'zzz', 'sets' => $this->computer->refresh()->sets, 'last_seen_at' => now()]);
+        $this->list($this->dayStarts('UTC'))->assertJsonPath('data.1.sets.0.failing', []);
+
+        // Nothing here says that it is better.
+        $this->report([[...$copy, 'status' => 'skipped'], [...$check, 'status' => 'failed', 'problem' => 'repository_locked'], [...$check, 'status' => 'skipped']]);
+        $this->assertSame($all, $failing());
+        // Backups go there now, so an old copy says nothing any more.
+        $sets = $this->computer->refresh()->sets;
+        $this->computer->update(['sets' => [array_replace_recursive($sets[0], ['destinations' => [1 => ['primary' => true]]])]]);
+        $this->assertSame([$all[0], $all[2]], $failing());
+        $this->computer->update(['sets' => $sets]);
+        $this->report([$copy, $check]);
+        $this->assertSame([$all[2]], $failing());
+        $this->report([[...$check, 'destinationId' => self::CLOUD]]);
+        $this->assertSame([], $failing());
+    }
+
     public function test_the_list_asks_the_database_as_often_for_many_computers_as_for_one(): void
     {
         $this->report([[]]);

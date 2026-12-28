@@ -308,6 +308,22 @@ export interface components {
                     /** Format: date-time */
                     lastSuccessAt: string | null;
                 }[];
+                /**
+                 * @description Destinations whose last copy didn't go well, or whose last check found errors, independent of
+                 *     email preferences. The last backup says nothing about these. Skipped copies and checks that
+                 *     couldn't run don't count.
+                 */
+                failing: {
+                    /** @enum {string} */
+                    kind: "copy" | "check";
+                    destination: string;
+                    /** @description As in `LastRun`, but never `success` or `skipped` */
+                    status: string;
+                    /** Format: date-time */
+                    startedAt: string;
+                    /** @description A category, as described in computer-api.yaml */
+                    problem: string | null;
+                }[];
                 lastBackup: components["schemas"]["LastRun"];
                 days?: components["schemas"]["Days"];
             }[];

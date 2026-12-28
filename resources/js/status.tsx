@@ -1,7 +1,8 @@
 import { Icon } from 'bwh-ui';
 
 import type { Computer } from './api/client';
-import { ago, isAhead, problemText } from './words';
+import { isGood, isQuiet } from './attention';
+import { ago, problemText } from './words';
 
 type Set = Computer['sets'][number];
 
@@ -20,7 +21,7 @@ function contact({ state, lastSeenAt, connectedAt }: Computer): string {
 export function ComputerStatus({ computer }: { computer: Computer }) {
     return (
         <>
-            <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-ui-alert' : ''}`}>{contact(computer)}</p>
+            <p className={`mt-3 ${isQuiet(computer) ? 'font-semibold text-ui-alert' : ''}`}>{contact(computer)}</p>
             {computer.partialConfiguration && <p className="mt-3 font-semibold">Some backup sets or destinations may be missing from this report.</p>}
             {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
@@ -32,9 +33,9 @@ export function ComputerStatus({ computer }: { computer: Computer }) {
 
 /** Only a computer that still reports can be doing well now, or be backing up now. */
 export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
-    const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length;
+    const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length && !set.failing.length;
     const last = set.lastBackup;
-    const good = last?.status === 'success' && !set.needsAttention && !isAhead(last.startedAt);
+    const good = isGood(set);
     const why = problemText(last?.problem ?? null);
     let text = 'No backup yet';
     if (last !== null) {
@@ -54,10 +55,19 @@ export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
     );
 }
 
-export function Overdue({ set }: { set: Set }) {
-    return set.overdue.map(({ kind, destination, lastSuccessAt }, index) => (
-        <p key={index} className="col-span-full mt-1 w-full font-semibold wrap-anywhere text-ui-alert">
-            {kind === 'backup' ? 'Backup' : 'Copy'} to {destination} is overdue. {lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.
-        </p>
+/** What the last backup doesn't tell. */
+export function Problems({ set }: { set: Set }) {
+    const problems = [
+        ...set.failing.map(({ kind, destination, startedAt, problem }) => {
+            const why = problemText(problem);
+
+            return `${kind === 'check' ? `The check of ${destination} ${ago(startedAt)} found errors` : `The copy to ${destination} ${ago(startedAt)} didn’t go well`}${why ? `: ${why}` : ''}.`;
+        }),
+        ...set.overdue.map(({ kind, destination, lastSuccessAt }) =>
+            `${kind === 'backup' ? 'Backup' : 'Copy'} to ${destination} is overdue. ${lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.`),
+    ];
+
+    return problems.map((problem, index) => (
+        <p key={index} className="col-span-full mt-1 w-full font-semibold wrap-anywhere text-ui-alert">{problem}</p>
     ));
 }
