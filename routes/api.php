@@ -5,6 +5,7 @@ use App\Http\Controllers\AlertsController;
 use App\Http\Controllers\ComputersController;
 use App\Http\Controllers\ConnectionRequestController;
 use App\Http\Controllers\MeController;
+use App\Http\Controllers\PeopleController;
 use App\Http\Controllers\SignInController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,11 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
 
     Route::get('/activity', ActivityController::class);
+
+    Route::get('/people', [PeopleController::class, 'index']);
+    Route::put('/people/{id}/role', [PeopleController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/people/{id}/care', [PeopleController::class, 'stop'])->where('id', '[1-9][0-9]{0,17}');
+    Route::get('/changes', [PeopleController::class, 'changes']);
 
     Route::get('/alerts', [AlertsController::class, 'show']);
     Route::put('/alerts', [AlertsController::class, 'update']);

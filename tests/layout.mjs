@@ -10,6 +10,11 @@ const script = assets['resources/js/app.tsx'].file;
 const css = assets['resources/css/app.css'].file;
 const name = 'Text'.repeat(50);
 const alerts = { email: 'sam@example.com', emailProblem: 'not_set_up', choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 } };
+const people = {
+    seenBy: [{ id: 1, name, manager: true, looksAfterYou: false }, { id: 2, name, manager: false, looksAfterYou: true }],
+    looksAfter: [{ id: 2, name }],
+    everyone: [1, 2, 3].map((id) => ({ id, name, email: `${name}${id}@example.com`, manager: id === 1, looksAfter: id === 2 ? [1, 3] : [], computers: id })),
+};
 const themeScript = readFileSync('public/theme.js', 'utf8');
 
 /** Every text on the page, in a field too, that is harder to read than 4.5:1, and every field whose edge is below 3:1. */
@@ -94,33 +99,38 @@ const showsFocus = () => {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
-    for (const width of [320, 375]) {
+    // At the same time, because each takes a while.
+    await Promise.all([320, 375].map(async (width) => {
         const page = await browser.newPage({ viewport: { width, height: 740 } });
         await page.route('**/*', async (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (['/', '/activity', '/alerts', '/computers/one', '/computers/add'].includes(path)) return route.fulfill({ contentType: 'text/html', body:
+            if (['/', '/activity', '/alerts', '/people', '/computers/one', '/computers/add'].includes(path)) return route.fulfill({ contentType: 'text/html', body:
                 `<!doctype html><html data-accent="amber"><script src="/theme.js"></script><link rel="stylesheet" href="/${css}">`
                 + `<body class="bg-page text-ui-fg"><div id="app"></div><script type="module" src="/${script}"></script>` });
             if (path === '/theme.js') return route.fulfill({ contentType: 'text/javascript', body: themeScript });
             if (path === '/api/v1/alerts') return route.fulfill({ json: { data: alerts } });
+            if (path === '/api/v1/people') return route.fulfill({ json: { data: people } });
+            if (path === '/api/v1/changes') return route.fulfill({ json: { next: 1, data: [{
+                id: 2, what: 'looked_after', madeAt: new Date(), madeBy: { id: 1, name, you: false }, person: { id: 2, name, you: false }, carer: { id: 1, name, you: false }, computer: null,
+            }, { id: 1, what: 'disconnected', madeAt: new Date(), madeBy: null, person: { id: 2, name, you: false }, carer: null, computer: name }] } });
             if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
-                name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
+                name: 'Laptop', owner: { id: 1, name }, mayDisconnect: true, platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
                     id: status, name, overdue: [], failing: [{ kind: 'copy', destination: name, status, startedAt: new Date(), problem: 'storage_full' }], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
-            }, { name: 'Good', platform: 'linux', version: '1', id: 'two', state: 'connected', overdueKnown: false, lastSeenAt: new Date(), sets: [] }] } });
+            }, { name: 'Good', owner: null, mayDisconnect: true, platform: 'linux', version: '1', id: 'two', state: 'connected', overdueKnown: false, lastSeenAt: new Date(), sets: [] }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
             if (path === '/api/v1/computers/one') return route.fulfill({ json: { data: {
-                computer: { name, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
+                computer: { name, owner: { id: 1, name }, mayDisconnect: true, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
                     sets: [{ id: 'set', name, lastBackup: last, failing: [], overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
                 sets: [{ schedule: { kind: 'daily', hour: 1, minute: 0 }, nextDue: new Date(),
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                     destinations: [{ id: 'one', label: name, primary: true, reachable: false, last, lastGoodAt: null, lastCheck: last }] }],
             } } });
             if (path === '/api/v1/activity') return route.fulfill({ json: { next: 1, data: ['success', 'failed'].map((status, id) => ({
-                id, computer: { id: 'one', name }, kind: 'backup', set: name, destination: name, status, problem: 'repository_errors',
+                id, computer: { id: 'one', name, owner: { id: 1, name } }, kind: 'backup', set: name, destination: name, status, problem: 'repository_errors',
                 startedAt: new Date(), bytesAdded: 38_000_000,
             })) } });
             if (path.startsWith('/assets/')) return route.fulfill({ path: root + path.slice(1) });
@@ -171,8 +181,15 @@ try {
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
 
+        await page.goto('https://console.example.test/people');
+        await page.getByRole('button', { name: `Change what ${name} can see` }).nth(1).click();
+        await page.getByRole('button', { name: 'Save' }).waitFor();
+        await page.getByRole('button', { name: 'Stop sharing' }).click();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
         // Someone can make the text twice as large.
-        for (const [address, text] of [['/', 'Last 14 days'], ['/computers/one', 'Recent activity']]) {
+        for (const [address, text] of [['/', 'Last 14 days'], ['/people', 'What each role can do'], ['/computers/one', 'Recent activity']]) {
             await page.goto('https://console.example.test' + address);
             await page.getByText(text).first().waitFor();
             await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -182,7 +199,7 @@ try {
         // Every screen in both themes, and paper is always light.
         for (const colorScheme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme });
-            for (const [address, text] of [['/', 'Last 14 days'], ['/activity', 'Show older'], ['/alerts', 'Send a test'], ['/computers/one', 'Recent activity'], ['/computers/add', 'Find computer']]) {
+            for (const [address, text] of [['/', 'Last 14 days'], ['/activity', 'Show older'], ['/alerts', 'Send a test'], ['/people', 'Show older'], ['/computers/one', 'Recent activity'], ['/computers/add', 'Find computer']]) {
                 await page.goto('https://console.example.test' + address);
                 await page.getByText(text).first().waitFor();
                 const { read, faint, page: back } = await page.evaluate(tooFaint);
@@ -228,7 +245,7 @@ try {
             return before && !printing && dark();
         }));
         await page.close();
-    }
+    }));
 
     // A real print on a dark device, whose theme Playwright doesn't set: Chromium then reports a light one halfway.
     const onDark = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--blink-settings=preferredColorScheme=0'] });

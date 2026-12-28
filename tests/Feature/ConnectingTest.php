@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Computers\Connections;
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
 use App\Models\User;
@@ -192,6 +193,10 @@ final class ConnectingTest extends TestCase
         $this->withToken($this->key)->getJson(self::CONNECTION)->assertUnauthorized();
         $this->withToken($this->key)->postJson(self::CONNECTION.'/confirm')->assertUnauthorized();
         $this->assertSame('disconnected', Computer::sole()->state());
+
+        // Once each, although the computer said it twice. Nobody in the console did it.
+        $this->assertSame([[Change::CONNECTED, $this->person->id], [Change::DISCONNECTED, null]],
+            Change::orderBy('id')->get()->map(fn (Change $change) => [$change->what, $change->made_by])->all());
     }
 
     public function test_a_disconnected_computer_cannot_confirm_itself_back_in(): void

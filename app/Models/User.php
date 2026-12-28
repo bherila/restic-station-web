@@ -24,6 +24,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'is_manager' => 'boolean',
             'alert_backup_failed' => 'boolean',
             'alert_silent' => 'boolean',
             'alert_damaged' => 'boolean',

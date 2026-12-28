@@ -11,7 +11,7 @@ vi.mock('../navigate', () => ({ leaveFor: vi.fn() }));
 const laptop = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const run = (id: number, changes: Partial<Run> = {}): Run => ({
-    id, computer: { id: laptop, name: 'sams-laptop' }, kind: 'backup', set: `Set ${id}`, destination: 'Office', status: 'success', problem: null,
+    id, computer: { id: laptop, name: 'sams-laptop', owner: null }, kind: 'backup', set: `Set ${id}`, destination: 'Office', status: 'success', problem: null,
     startedAt: new Date(Date.now() - 3600_000).toISOString(), bytesAdded: null, ...changes,
 });
 const activity = vi.fn<(search: string) => Response | Promise<Response>>();
@@ -51,11 +51,11 @@ test('a clock that was ahead is marked, and what it finished is still done', asy
 });
 
 test('text from a computer is only ever text', async () => {
-    answer([run(1, { set: '<img src=x>', destination: '<b>x</b>', computer: { id: laptop, name: '<i>y</i>' } })]);
+    answer([run(1, { set: '<img src=x>', destination: '<b>x</b>', computer: { id: laptop, name: '<i>y</i>', owner: { id: 2, name: '<u>z</u>' } } })]);
     show();
 
-    expect((await screen.findByRole('listitem')).textContent).toContain('Backup of <img src=x><i>y</i> · to <b>x</b>');
-    expect(document.querySelector('img, b, i')).toBeNull();
+    expect((await screen.findByRole('listitem')).textContent).toContain('Backup of <img src=x><i>y</i> (<u>z</u>) · to <b>x</b>');
+    expect(document.querySelector('img, b, i, u')).toBeNull();
 });
 
 test('the filters are in the address, and the list follows them', async () => {
@@ -158,7 +158,7 @@ test.each([404, 422])('an address with someone else’s computer says so: %s', a
     activity.mockImplementation(() => json({}, status));
     show('/activity?computer=x');
 
-    expect((await screen.findByRole('alert')).textContent).toContain('This computer isn’t one of yours.');
+    expect((await screen.findByRole('alert')).textContent).toContain('You can’t see this computer, or it doesn’t exist.');
 });
 
 test.each([

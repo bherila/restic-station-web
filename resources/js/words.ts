@@ -1,4 +1,4 @@
-import type { Activity, ComputerDetails } from './api/client';
+import type { Activity, Change, ComputerDetails } from './api/client';
 
 type Schedule = ComputerDetails['sets'][number]['schedule'];
 
@@ -11,6 +11,11 @@ const platforms: Record<string, string> = { macos: 'macOS', linux: 'Linux' };
 
 export function platformName(platform: string): string {
     return find(platforms, platform) ?? platform;
+}
+
+/** Whose computer it is, unless it's the reader's own. */
+export function withOwner(name: string, owner: { name: string } | null): string {
+    return owner ? `${name} (${owner.name})` : name;
 }
 
 const problems: Record<string, string> = {
@@ -124,4 +129,29 @@ export function runResult({ kind, status, problem }: Activity): string {
     const why = status === 'success' ? null : problemText(problem);
 
     return why ? `${text}: ${why}` : text;
+}
+
+type Named = { name: string; you: boolean };
+
+const named = (person: Named, you = 'you', deleted = 'a deleted account') => (person.you ? you : person.name || deleted);
+const first = (person: Named | null) => (person ? named(person, 'You', 'A deleted account') : 'Someone');
+
+/** A line of the log. Told as something that happened, because it may have changed again since. */
+export function changeText({ what, madeAt, madeBy, person, carer, computer }: Change): { title: string; detail: string } {
+    const words: Record<string, string> = {
+        manager: `${first(person)} became a manager`,
+        not_manager: `${first(person)} stopped being a manager`,
+        looked_after: `${first(carer)} started looking after ${named(person)}`,
+        not_looked_after: `${first(carer)} stopped looking after ${named(person)}`,
+        connected: `${computer} was connected`,
+        disconnected: `${computer} was disconnected`,
+    };
+    return {
+        title: find(words, what) ?? 'Something changed that this page doesn’t know yet',
+        detail: [
+            computer && !person.you && (person.name ? `${person.name}’s computer` : 'from a deleted account'),
+            madeBy ? `by ${named(madeBy)}` : computer ? 'on the computer itself' : 'on the server',
+            dayAndTime(madeAt),
+        ].filter(Boolean).join(' · '),
+    };
 }

@@ -93,10 +93,15 @@ class Computer extends Model
         return $names;
     }
 
-    public function disconnect(): void
+    /** @return array{id: int, name: string}|null null for the viewer's own */
+    public function ownerFor(User $viewer): ?array
     {
-        if ($this->disconnected_at === null) {
-            $this->update(['key_hash' => null, 'disconnected_at' => now()]);
-        }
+        return $this->user_id === $viewer->id ? null : ['id' => $this->user_id, 'name' => $this->user->name];
+    }
+
+    /** @return bool whether it was still connected */
+    public function disconnect(): bool
+    {
+        return $this->disconnected_at === null && $this->update(['key_hash' => null, 'disconnected_at' => now()]);
     }
 }

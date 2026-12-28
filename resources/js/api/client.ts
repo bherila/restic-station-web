@@ -5,6 +5,8 @@ export type ComputerDetails = components['schemas']['ComputerDetails'];
 export type Alerts = components['schemas']['Alerts'];
 export type Person = components['schemas']['Person'];
 export type Computer = components['schemas']['Computer'];
+export type Change = components['schemas']['Change'];
+export type People = components['schemas']['People'];
 export type Connection = components['schemas']['Connection'];
 
 /** The API answered with an error, or nobody is signed in any more (401 or 419). */

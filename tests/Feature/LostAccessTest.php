@@ -97,6 +97,10 @@ final class LostAccessTest extends TestCase
             ['id' => 'not-theirs', 'user_id' => $elsewhere->id, 'ip_address' => '192.0.2.1', 'payload' => '', 'last_activity' => 0],
         ]);
 
+        $this->person->forceFill(['is_manager' => true])->save();
+        DB::table('looks_after')->insert([['carer_id' => $this->person->id, 'person_id' => $elsewhere->id], ['carer_id' => $elsewhere->id, 'person_id' => $this->person->id],
+            ['carer_id' => $elsewhere->id, 'person_id' => $other->user_id]]);
+
         $this->learn('subject-1')->assertSuccessful();
 
         $this->assertSame([], $this->deleted, 'auth-manager was told.');
@@ -104,6 +108,8 @@ final class LostAccessTest extends TestCase
         $this->assertSame(['not-theirs'], DB::table('sessions')->pluck('id')->all());
         $account = User::withTrashed()->find($this->person->id);
         $this->assertTrue($account->trashed());
+        $this->assertFalse($account->is_manager);
+        $this->assertSame([$other->user_id], DB::table('looks_after')->pluck('person_id')->all());
         $this->assertStringNotContainsString('sam', strtolower(json_encode($account->getAttributes())));
         $this->assertNotNull($this->computer->refresh()->disconnected_at);
         $this->assertSame(2, $this->computer->runs()->count());

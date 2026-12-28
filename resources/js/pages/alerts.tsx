@@ -97,7 +97,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
         return `Sent to ${alerts.email}. If it isn’t there in a few minutes, look in the spam folder too.`;
     }
 
-    const connected = computers.filter((computer) => computer.state !== 'disconnected');
+    const connected = computers.filter((computer) => computer.state !== 'disconnected' && computer.owner === null);
 
     const unsaved = connected.filter(({ id }) => id in own && own[id] !== saved[id]);
 

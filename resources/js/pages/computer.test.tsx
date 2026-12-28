@@ -24,12 +24,12 @@ const details: Details = {
     destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
-    id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
+    id, name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
     sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };
 const run = (number: number) => ({
-    id: number, computer: { id, name: 'sams-laptop' }, kind: 'backup', set: `Set ${number}`, destination: 'Office', status: 'success', problem: null,
+    id: number, computer: { id, name: 'sams-laptop', owner: null }, kind: 'backup', set: `Set ${number}`, destination: 'Office', status: 'success', problem: null,
     startedAt: hoursAgo(1), bytesAdded: null,
 });
 
@@ -141,7 +141,7 @@ test('someone else’s computer is not shown', async () => {
     answers.mockImplementation(() => json({}, 404));
     render(<MemoryRouter initialEntries={['/computers/x']}><Routes><Route path="/computers/:id" element={<ComputerPage />} /></Routes></MemoryRouter>);
 
-    expect((await screen.findByRole('alert')).textContent).toContain('This computer isn’t one of yours.');
+    expect((await screen.findByRole('alert')).textContent).toContain('You can’t see this computer, or it doesn’t exist.');
 });
 
 test('disconnecting asks first', async () => {
@@ -197,4 +197,20 @@ test('a computer that never reported stands out after a day', async () => {
         expect(screen.getByText(/no report yet/).className.includes('text-ui-alert')).toBe(red);
         cleanup();
     }
+});
+
+test('says whose computer it is, and offers only what the reader may do', async () => {
+    await show({ owner: { id: 2, name: 'Kim Example' }, mayDisconnect: false });
+    expect(screen.getByText(/^Kim Example’s computer · macOS/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Disconnect this computer' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Who can see your computers' })).toBeNull();
+    cleanup();
+
+    await show({ owner: { id: 2, name: 'Kim Example' }, mayDisconnect: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this computer' }));
+    expect(screen.getByText(/^Disconnect sams-laptop \(Kim Example\)\?/)).toBeTruthy();
+    cleanup();
+
+    await show();
+    expect(screen.getByRole('link', { name: 'Who can see your computers' }).getAttribute('href')).toBe('/people');
 });

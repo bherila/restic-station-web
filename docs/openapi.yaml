@@ -66,7 +66,7 @@ paths:
   /computers:
     get:
       operationId: listComputers
-      summary: The signed-in person's own computers, by name
+      summary: The computers that the signed-in person may see, by name
       parameters:
         - name: dayStarts
           in: query
@@ -97,7 +97,7 @@ paths:
   /computers/{id}:
     get:
       operationId: getComputer
-      summary: More about one of the signed-in person's own computers
+      summary: More about one of the computers that the signed-in person may see
       parameters:
         - $ref: '#/components/parameters/Id'
         - name: dayStarts
@@ -127,7 +127,7 @@ paths:
           $ref: '#/components/responses/Invalid'
     patch:
       operationId: updateComputer
-      summary: Change what the console does for one computer. The computer itself doesn't change.
+      summary: Change when the signed-in person gets an email about one of their own computers
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -156,6 +156,7 @@ paths:
     delete:
       operationId: disconnectComputer
       summary: End a computer's access. Its history stays, and it keeps backing up.
+      description: For its owner and for managers
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -163,12 +164,14 @@ paths:
           description: Its key no longer works. Also the answer when it was already disconnected.
         '401':
           $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
   /activity:
     get:
       operationId: listActivity
-      summary: What the signed-in person's own computers did, newest first
+      summary: What the computers did that the signed-in person may see, newest first
       description: |
         Also from computers that were disconnected. By when it started, or when it arrived if a
         computer's clock was ahead.
@@ -215,6 +218,114 @@ paths:
           $ref: '#/components/responses/SignedOut'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /people:
+    get:
+      operationId: getPeople
+      summary: Who can see the signed-in person's computers, and whose computers they can see
+      responses:
+        '200':
+          description: Managers also get everyone
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/People'
+        '401':
+          $ref: '#/components/responses/SignedOut'
+  /people/{id}/role:
+    put:
+      operationId: changeRole
+      summary: Decide what someone can see. Only for managers.
+      parameters:
+        - $ref: '#/components/parameters/PersonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [now, before]
+              properties:
+                now:
+                  $ref: '#/components/schemas/Role'
+                before:
+                  $ref: '#/components/schemas/Role'
+      responses:
+        '204':
+          description: Changed. It counts from their next request.
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Their role is no longer the one in `before`. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: |
+            Not as described here, someone who isn't here, or nobody would be a manager any more. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /people/{id}/care:
+    delete:
+      operationId: endCare
+      summary: Stop someone from looking after the signed-in person. Managers keep seeing everyone.
+      parameters:
+        - $ref: '#/components/parameters/PersonId'
+      responses:
+        '204':
+          description: They no longer look after the signed-in person
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /changes:
+    get:
+      operationId: listChanges
+      summary: Who changed what, newest first
+      description: |
+        Managers get everything. Others get what they changed, what was changed about them, and what was
+        changed about people they look after.
+      parameters:
+        - name: before
+          in: query
+          description: The `next` of the last answer, for what comes after it
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: At most 50
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Change'
+                  next:
+                    type: integer
+                    nullable: true
+                    description: Send it as `before` to get older ones. Null when there are none.
+        '401':
+          $ref: '#/components/responses/SignedOut'
         '422':
           $ref: '#/components/responses/Invalid'
   /alerts:
@@ -318,6 +429,13 @@ paths:
           $ref: '#/components/responses/NotFound'
 components:
   parameters:
+    PersonId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
     Id:
       name: id
       in: path
@@ -354,6 +472,12 @@ components:
             $ref: '#/components/schemas/Error'
     SignInUnavailable:
       description: The identity provider can't confirm the session right now. Try again later.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The signed-in person may not do this
       content:
         application/json:
           schema:
@@ -422,13 +546,15 @@ components:
         computer:
           type: object
           additionalProperties: false
-          required: [id, name]
+          required: [id, name, owner]
           properties:
             id:
               type: string
               format: uuid
             name:
               type: string
+            owner:
+              $ref: '#/components/schemas/Owner'
         kind:
           type: string
           description: '`backup`, `copy`, `check`, `prune`, `purge`, `restore`, `init`, or something newer'
@@ -518,7 +644,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, overdueKnown, needsAttention, sets]
+      required: [id, name, owner, mayDisconnect, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, overdueKnown, needsAttention, sets]
       properties:
         id:
           type: string
@@ -535,10 +661,15 @@ components:
           description: |
             `new` has never reported. `silent` missed the promised check-in, regardless of the
             email grace period. Without a promise, contact is stale after 24 hours.
+        owner:
+          $ref: '#/components/schemas/Owner'
+        mayDisconnect:
+          type: boolean
+          description: Someone who only looks after its owner can't
         silentAfterDays:
           type: integer
           nullable: true
-          description: Its own time, or null when it has the same as the person's other computers
+          description: Its own time, or null when it has the same as its owner's other computers
         connectedAt:
           type: string
           format: date-time
@@ -714,6 +845,146 @@ components:
           type: string
           nullable: true
           description: A category, as described in computer-api.yaml
+    Role:
+      type: object
+      additionalProperties: false
+      required: [manager, looksAfter]
+      properties:
+        manager:
+          type: boolean
+          description: Sees everyone's computers, can disconnect them, and decides who can see what
+        looksAfter:
+          type: array
+          description: The people whose computers they see
+          items:
+            type: integer
+    People:
+      type: object
+      additionalProperties: false
+      required: [seenBy, looksAfter, everyone]
+      properties:
+        seenBy:
+          type: array
+          description: Everyone else who can see the signed-in person's computers
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, manager, looksAfterYou]
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              manager:
+                type: boolean
+              looksAfterYou:
+                type: boolean
+        looksAfter:
+          type: array
+          description: The people whom the signed-in person looks after
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+        everyone:
+          type: array
+          nullable: true
+          description: Null for someone who isn't a manager
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, email, manager, looksAfter, computers]
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              email:
+                type: string
+                format: email
+              manager:
+                type: boolean
+              looksAfter:
+                type: array
+                items:
+                  type: integer
+              computers:
+                type: integer
+                description: How many are connected
+    Change:
+      type: object
+      additionalProperties: false
+      required: [id, what, madeAt, madeBy, person, carer, computer]
+      properties:
+        id:
+          type: integer
+        what:
+          type: string
+          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, or something newer'
+        madeAt:
+          type: string
+          format: date-time
+        madeBy:
+          type: object
+          nullable: true
+          description: Null when it was done on the server or on the computer itself
+          additionalProperties: false
+          required: [id, name, you]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              description: Empty when the account was deleted
+            you:
+              type: boolean
+        person:
+          type: object
+          description: Whose role or computer it is
+          additionalProperties: false
+          required: [id, name, you]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              description: Empty when the account was deleted
+            you:
+              type: boolean
+        carer:
+          type: object
+          nullable: true
+          description: Who may look after that person from then on, or may no longer
+          additionalProperties: false
+          required: [id, name, you]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              description: Empty when the account was deleted
+            you:
+              type: boolean
+        computer:
+          type: string
+          nullable: true
+          description: What the computer was called then
+    Owner:
+      type: object
+      nullable: true
+      description: Whose computer it is, or null for the signed-in person's own
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
     Person:
       type: object
       additionalProperties: false

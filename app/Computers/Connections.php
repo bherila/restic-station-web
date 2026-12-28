@@ -2,6 +2,7 @@
 
 namespace App\Computers;
 
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
 use App\Models\User;
@@ -101,7 +102,8 @@ final class Connections
             }
             abort_if($request->user_id === null, 409, 'Nobody has typed the code in yet.');
             // Their account may just have been closed.
-            if (User::lockForUpdate()->find($request->user_id) === null) {
+            $person = User::lockForUpdate()->find($request->user_id);
+            if ($person === null) {
                 return null;
             }
 
@@ -111,6 +113,7 @@ final class Connections
                 ...$request->only(['name', 'platform', 'version']),
             ]);
             $request->update(['computer_id' => $computer->id]);
+            Change::note(Change::CONNECTED, $person, $person, computer: $computer->name);
 
             return $computer;
         }, attempts: 3);
@@ -122,8 +125,11 @@ final class Connections
         DB::transaction(function () use ($key): void {
             ConnectionRequest::where('key_hash', self::hash($key))->delete();
             // Reads what a confirm that just finished wrote, which a plain read would miss on MariaDB.
-            Computer::where('key_hash', self::hash($key))->lockForUpdate()->first()?->disconnect();
-        });
+            $computer = Computer::where('key_hash', self::hash($key))->lockForUpdate()->first();
+            if ($computer?->disconnect()) {
+                Change::note(Change::DISCONNECTED, null, $computer->user, computer: $computer->name);
+            }
+        }, attempts: 3);
     }
 
     public function computer(string $key): ?Computer

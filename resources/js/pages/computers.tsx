@@ -62,7 +62,7 @@ function ComputerCard({ computer, starts }: { computer: Computer; starts: number
                     <span className="min-w-0 break-words">{computer.name}</span>
                 </a>
             </h3>
-            <p className="text-sm text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version}</p>
+            <p className="text-sm text-ui-fg-muted wrap-anywhere">{computer.owner && `${computer.owner.name} · `}{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <ComputerStatus computer={computer} />
             {computer.sets.length === 0 && computer.lastSeenAt !== null && !computer.partialConfiguration && <p className="mt-3">It reported no backup sets.</p>}
             <ul className="mt-3 flex flex-col gap-2" role="list">

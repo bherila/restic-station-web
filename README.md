@@ -68,6 +68,7 @@ keys and passwords, a separate address will be the safer choice.
 
 4. Open the address in `APP_URL`, not another name for the same computer, and choose **Email me a
    sign-in code instead**. You can add a passkey or a password afterwards, at `/auth/settings`.
+5. If you should also see everyone's computers in the console, [become its first manager](#people).
 
 To add someone, open `/auth`, then **People** and **Add a person**, and tick this app under **Initial
 application grants**.
@@ -130,12 +131,37 @@ Choose **Add a computer** and follow the steps there: the computer shows a code,
 and someone at the computer says yes to you. The computer then reports its status by itself. It never
 sends file names, folder names, repository addresses, passwords or log text.
 
-Each person sees only the computers they connected. Disconnecting one ends its access at once and
-keeps what it already reported.
+A computer belongs to the person who connected it. [Others see it](#people) only if they are a manager or look after
+that person. Disconnecting one ends its access at once and keeps what it already reported.
 
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
+
+## People
+
+Under **People**, everyone sees who can see their computers, and what those people can do. There are three roles:
+
+- **Uses their own computers**, like everyone at first.
+- **Looks after others** also sees the computers of the people a manager chose. They can't disconnect them.
+- **Manager** sees everyone's computers, can disconnect them, and decides who can see what.
+
+Nobody can open files, delete backups or run anything on a computer from here, whatever their role.
+Emails about a computer go only to its owner, who alone decides when.
+
+These roles belong to the console. auth-manager only decides who may sign in, and being a manager there is something
+else. So the first manager here is chosen on the server, once that person has signed in:
+
+```sh
+php artisan people:manager alex@example.com
+```
+
+Without an address, it lists the managers. The console never lets the last one stop. If that person's account is
+deleted at auth-manager, or they can't sign in any more, use the same command again for someone else.
+
+Someone who is looked after can end that under **People**. Everything about roles, and every computer that was
+connected or disconnected, is listed there under **Changes**. Managers see all of it, and others see what concerns
+them or the people they look after.
 
 ## Light and dark
 

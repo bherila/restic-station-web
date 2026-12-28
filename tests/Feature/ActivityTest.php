@@ -39,7 +39,7 @@ final class ActivityTest extends TestCase
         $answer = $this->activity()->assertExactJson([
             'data' => [[
                 'id' => Run::sole()->id,
-                'computer' => ['id' => $this->computer->id, 'name' => 'sams-laptop'],
+                'computer' => ['id' => $this->computer->id, 'name' => 'sams-laptop', 'owner' => null],
                 'kind' => 'backup',
                 'set' => 'Documents',
                 'destination' => 'Office',
