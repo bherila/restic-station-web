@@ -302,7 +302,8 @@ export interface components {
                 running: boolean;
                 /**
                  * @description Work still missing after repeated contacts, independent of email preferences. It stays here
-                 *     until it succeeds or nothing is due any more, but not while the set is running.
+                 *     until it succeeds or nothing is due any more. Empty while the set is running, and for a computer
+                 *     that isn't `connected`.
                  */
                 overdue: {
                     /** @enum {string} */
