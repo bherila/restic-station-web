@@ -9,14 +9,100 @@ const assets = JSON.parse(readFileSync(root + 'manifest.json', 'utf8'));
 const script = assets['resources/js/app.tsx'].file;
 const css = assets['resources/css/app.css'].file;
 const name = 'Text'.repeat(50);
+const alerts = { email: 'sam@example.com', emailProblem: 'not_set_up', choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 } };
+const themeScript = readFileSync('public/theme.js', 'utf8');
+
+/** Every text on the page, in a field too, that is harder to read than 4.5:1, and every field whose edge is below 3:1. */
+const tooFaint = () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const over = (colors) => {
+        canvas.clearRect(0, 0, 1, 1);
+        for (const color of colors) {
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+        }
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    const light = ([red, green, blue]) => [red, green, blue].map((part) => part / 255)
+        .reduce((sum, part, index) => sum + [0.2126, 0.7152, 0.0722][index] * (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4), 0);
+    const ratio = (one, two) => {
+        const [high, low] = [light(one), light(two)].sort((a, b) => b - a);
+        return (high + 0.05) / (low + 0.05);
+    };
+    const behind = (element) => {
+        const colors = [];
+        for (let up = element; up; up = up.parentElement) colors.unshift(getComputedStyle(up).backgroundColor);
+        return colors;
+    };
+    // How much of its own colour an element shows. Close enough: what is behind it counts as solid.
+    const opacity = (element) => {
+        let product = 1;
+        for (let up = element; up; up = up.parentElement) product *= Number(getComputedStyle(up).opacity);
+        return product;
+    };
+    const seen = (color, back, element) => {
+        const [below, above] = [over(back), over([...back, color])];
+        return below.map((part, index) => part + (above[index] - part) * opacity(element));
+    };
+    const faint = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let read = 0;
+    while (texts.nextNode()) {
+        const element = texts.currentNode.parentElement;
+        if (!texts.currentNode.data.trim() || !element.checkVisibility() || element.closest('script, noscript')) continue;
+        read++;
+        const back = behind(element);
+        const contrast = ratio(seen(getComputedStyle(element).color, back, element), over(back));
+        if (contrast < 4.5) faint.push([texts.currentNode.data.slice(0, 40), contrast.toFixed(2)]);
+    }
+    for (const field of document.querySelectorAll('input:not([type=checkbox]), select')) {
+        const back = behind(field.parentElement);
+        const contrast = ratio(over([...back, getComputedStyle(field).borderTopColor]), over(back));
+        if (contrast < 3) faint.push([field.outerHTML.slice(0, 60), contrast.toFixed(2)]);
+        const inside = behind(field);
+        for (const part of [undefined, ...(field.placeholder ? ['::placeholder'] : [])]) {
+            const inner = ratio(seen(getComputedStyle(field, part).color, inside, field), over(inside));
+            if (inner < 4.5) faint.push([part ?? 'text', field.outerHTML.slice(0, 60), inner.toFixed(2)]);
+        }
+    }
+    return { read, faint, page: over([getComputedStyle(document.body).backgroundColor]) };
+};
+
+/** Whether the control that has the keyboard's focus shows it: a line of 2 pixels that stands out from what is around it. */
+const showsFocus = () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const light = (colors) => {
+        for (const color of colors) {
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+        }
+        return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map((part) => part / 255)
+            .reduce((sum, part, index) => sum + [0.2126, 0.7152, 0.0722][index] * (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4), 0);
+    };
+    const element = document.activeElement;
+    const { outlineStyle, outlineWidth, outlineOffset, outlineColor } = getComputedStyle(element);
+    // Inside the control its own background is around the line, and outside it the page's.
+    const inside = parseFloat(outlineOffset) < 0;
+    const back = [];
+    for (let up = inside ? element : element.parentElement; up; up = up.parentElement) back.unshift(getComputedStyle(up).backgroundColor);
+    const [high, low] = [light(back), light([...back, outlineColor])].sort((a, b) => b - a);
+    return {
+        name: `${element.tagName} ${element.textContent.slice(0, 30)}`, body: element === document.body,
+        shown: outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2 && Math.abs(parseFloat(outlineOffset)) >= 2 && (high + 0.05) / (low + 0.05) >= 3,
+    };
+};
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
     for (const width of [320, 375]) {
         const page = await browser.newPage({ viewport: { width, height: 740 } });
         await page.route('**/*', async (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (['/', '/activity', '/computers/one'].includes(path)) return route.fulfill({ contentType: 'text/html', body:
-                `<!doctype html><link rel="stylesheet" href="/${css}"><div id="app"></div><script type="module" src="/${script}"></script>` });
+            if (['/', '/activity', '/alerts', '/computers/one', '/computers/add'].includes(path)) return route.fulfill({ contentType: 'text/html', body:
+                `<!doctype html><html data-accent="amber"><script src="/theme.js"></script><link rel="stylesheet" href="/${css}">`
+                + `<body class="bg-page text-ui-fg"><div id="app"></div><script type="module" src="/${script}"></script>` });
+            if (path === '/theme.js') return route.fulfill({ contentType: 'text/javascript', body: themeScript });
+            if (path === '/api/v1/alerts') return route.fulfill({ json: { data: alerts } });
             if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
                 name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
@@ -59,6 +145,17 @@ try {
         const chosen = page.getByRole('button', { name: 'Any result', pressed: true });
         assert.ok(await chosen.evaluate((button) => getComputedStyle(button).color !== getComputedStyle(button).backgroundColor));
 
+        // High contrast replaces every background, and the chosen one still has to look chosen.
+        await page.emulateMedia({ forcedColors: 'active' });
+        const colors = await page.locator('button[aria-pressed]').evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).backgroundColor));
+        assert.equal(colors.length, 3);
+        assert.ok(colors[0] !== colors[1] && colors[1] === colors[2], colors.join(' '));
+        await chosen.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        assert.ok((await page.evaluate(showsFocus)).shown);
+        await page.emulateMedia({ forcedColors: null });
+
         await page.goto('https://console.example.test/computers/one');
         await page.getByRole('link', { name: 'All activity of this computer' }).waitFor();
         await page.evaluate(() => document.fonts.ready);
@@ -66,7 +163,60 @@ try {
         // The four kinds of day differ in height, not only in colour.
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
+
+        // Every screen in both themes, and paper is always light.
+        for (const colorScheme of ['light', 'dark']) {
+            await page.emulateMedia({ colorScheme });
+            for (const [address, text] of [['/', 'Add a computer'], ['/activity', 'Show older'], ['/alerts', 'Send a test'], ['/computers/one', 'Recent activity'], ['/computers/add', 'Find computer']]) {
+                await page.goto('https://console.example.test' + address);
+                await page.getByText(text).first().waitFor();
+                const { read, faint, page: back } = await page.evaluate(tooFaint);
+                assert.deepEqual(faint, [], `${colorScheme} ${address}`);
+                assert.ok(read > 8);
+                assert.equal(back[0] > 128, colorScheme === 'light');
+
+                const controls = [];
+                for (;;) {
+                    await page.keyboard.press('Tab');
+                    const { name: control, shown, body } = await page.evaluate(showsFocus);
+                    if (body) break;
+                    // The first link of all has a frame of its own.
+                    if (controls.push(control) > 1) assert.ok(shown, `${colorScheme} ${address}: ${control}`);
+                    assert.ok(controls.length < 60);
+                }
+                assert.ok(controls.length > 4, controls.join());
+            }
+        }
+        assert.ok(await page.evaluate(() => {
+            const dark = () => document.documentElement.classList.contains('dark');
+            const before = dark();
+            dispatchEvent(new Event('beforeprint'));
+            const printing = dark();
+            dispatchEvent(new Event('afterprint'));
+            return before && !printing && dark();
+        }));
         await page.close();
+    }
+
+    // A real print on a dark device, whose theme Playwright doesn't set: Chromium then reports a light one halfway.
+    const onDark = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--blink-settings=preferredColorScheme=0'] });
+    try {
+        const page = await (await onDark.newContext({ colorScheme: null })).newPage();
+        await page.route('**/*', (route) => route.fulfill(route.request().url().endsWith('.js')
+            ? { contentType: 'text/javascript', body: themeScript } : { contentType: 'text/html', body: '<!doctype html><script src="/theme.js"></script>' }));
+        await page.goto('https://console.example.test/');
+        await page.evaluate(() => {
+            localStorage.setItem('theme', 'dark');
+            window.printed = [];
+            const note = () => window.printed.push(document.documentElement.className);
+            addEventListener('beforeprint', note);
+            matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ({ matches }) => matches || note());
+        });
+        await page.pdf();
+        assert.deepEqual(await page.evaluate(() => window.printed), ['', '']);
+        await page.waitForFunction(() => document.documentElement.className === 'dark');
+    } finally {
+        await onDark.close();
     }
 } finally {
     await browser.close();

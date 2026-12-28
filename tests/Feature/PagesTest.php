@@ -46,4 +46,27 @@ final class PagesTest extends TestCase
         $this->assertStringContainsString("script-src 'self';", $policy);
         $this->assertStringNotContainsString('unsafe', $policy);
     }
+
+    public function test_pages_choose_their_colours_before_they_are_drawn(): void
+    {
+        $console = $this->actingAs(User::factory()->create())->get('/')->getContent();
+        $plain = $this->get('/oauth/nothing')->getContent();
+
+        foreach ([$console, $plain] as $page) {
+            // Neither deferred nor a module, which would run too late.
+            $this->assertStringContainsString('<script src="'.asset('theme.js').'"></script>', strstr($page, '</head>', true));
+            $this->assertStringContainsString('<meta name="color-scheme" content="light dark">', $page);
+        }
+    }
+
+    public function test_the_choice_is_the_one_that_the_sign_in_pages_keep(): void
+    {
+        $ours = file_get_contents(public_path('theme.js'));
+        $theirs = file_get_contents(base_path('vendor/bherila/auth-manager/resources/views/layouts/theme-init.blade.php'));
+
+        foreach (['/(?:^|;\s*)theme=(dark|light|system)(?:;|$)/', "localStorage.getItem('theme')", "classList.toggle('dark',"] as $shared) {
+            $this->assertStringContainsString($shared, $ours);
+            $this->assertStringContainsString($shared, $theirs);
+        }
+    }
 }

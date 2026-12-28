@@ -55,7 +55,7 @@ function Page({ id }: { id: string }) {
 function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed: () => void }) {
     return (
         <>
-            <p className="mt-2 text-stone-700">{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
+            <p className="mt-2 text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
             <ComputerStatus computer={computer} />
 
             <h2 className="mt-8 text-lg font-semibold">Backup sets</h2>
@@ -97,7 +97,7 @@ function SetCard({ computer, set, details, starts }: { computer: Computer; set: 
                     {scheduleText(details.schedule)}
                     {/* Without news of the set, it says nothing about what comes next. */}
                     {computer.state === 'connected' && !computer.partialConfiguration && !set.running && details.nextDue && (
-                        <span className="block text-sm text-stone-600">
+                        <span className="block text-sm text-ui-fg-muted">
                             {Date.parse(details.nextDue) > Date.now() ? 'Next backup' : 'Due since'}: {dayAndTime(details.nextDue)}
                         </span>
                     )}
@@ -113,10 +113,10 @@ function SetCard({ computer, set, details, starts }: { computer: Computer; set: 
 
 /** They differ by shape, not only by colour. The border shows where a system replaces all colours. */
 const dayStates: Record<DayState, { text: string; shape: string }> = {
-    good: { text: 'backed up', shape: 'h-6 border border-transparent bg-green-800' },
-    not_good: { text: 'didn’t go well', shape: 'h-3 border border-transparent bg-red-800' },
-    none: { text: 'no backup', shape: 'h-1 border border-transparent bg-stone-500' },
-    unknown: { text: 'not heard from', shape: 'h-5 border border-dashed border-stone-600' },
+    good: { text: 'backed up', shape: 'h-6 border border-transparent bg-ui-ok' },
+    not_good: { text: 'didn’t go well', shape: 'h-3 border border-transparent bg-ui-alert' },
+    none: { text: 'no backup', shape: 'h-1 border border-transparent bg-ui-fg-muted' },
+    unknown: { text: 'not heard from', shape: 'h-5 border border-dashed border-ui-fg-muted' },
 };
 const states = Object.keys(dayStates) as DayState[];
 
@@ -138,7 +138,7 @@ function Days({ days, starts }: { days: DayState[]; starts: number[] }) {
 
 function Legend() {
     return (
-        <div className="mt-3 text-sm text-stone-600">
+        <div className="mt-3 text-sm text-ui-fg-muted">
             <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>Last 14 days, today on the right:</span>
                 {states.map((state) => <span key={state} className="flex items-center gap-2"><Bar state={state} /> {dayStates[state].text}</span>)}
@@ -152,13 +152,13 @@ function DestinationRow({ destination: { label, primary, reachable, last, lastGo
     const what = primary ? 'backup' : 'copy';
     const why = problemText(last?.problem ?? null);
     const checkWhy = problemText(lastCheck?.problem ?? null);
-    const wrong = 'font-semibold text-red-800';
+    const wrong = 'font-semibold text-ui-alert';
 
     return (
-        <li className="grid gap-x-6 gap-y-1 border-t border-stone-200 py-3 last:pb-0 sm:grid-cols-2">
+        <li className="grid gap-x-6 gap-y-1 border-t border-ui-line py-3 last:pb-0 sm:grid-cols-2">
             <span className="wrap-anywhere">
                 {label}
-                <span className="block text-sm text-stone-600">{primary ? 'Backups go here' : 'Gets a copy'}</span>
+                <span className="block text-sm text-ui-fg-muted">{primary ? 'Backups go here' : 'Gets a copy'}</span>
             </span>
             <span className="text-sm">
                 <span className={`block ${lastGoodAt === null || isAhead(lastGoodAt) ? wrong : ''}`}>
@@ -168,7 +168,7 @@ function DestinationRow({ destination: { label, primary, reachable, last, lastGo
                     <span className={`block ${wrong}`}>The last one {last.status === 'skipped' ? 'was skipped' : 'didn’t go well'}{why && `: ${why}`}</span>
                 )}
                 {reachable === false && last?.problem !== 'destination_offline' && <span className={`block ${wrong}`}>Not reachable when the computer last reported</span>}
-                <span className={`block ${lastCheck !== null && (lastCheck.status !== 'success' || isAhead(lastCheck.startedAt)) ? wrong : 'text-stone-600'}`}>
+                <span className={`block ${lastCheck !== null && (lastCheck.status !== 'success' || isAhead(lastCheck.startedAt)) ? wrong : 'text-ui-fg-muted'}`}>
                     {lastCheck === null ? 'Not checked yet'
                         : lastCheck.status === 'success' ? `Checked ${ago(lastCheck.startedAt)}, no errors found`
                             : `The check ${ago(lastCheck.startedAt)} didn’t go well${checkWhy ? `: ${checkWhy}` : ''}`}
@@ -198,7 +198,7 @@ function Disconnect({ computer, changed }: { computer: Computer; changed: () => 
     return asking ? (
         <div role="group" aria-label={question} className={`mt-8 ${card}`}>
             <p className="wrap-anywhere">{question}</p>
-            {problem && <p role="alert" className="mt-2 text-red-800">{problem}</p>}
+            {problem && <p role="alert" className="mt-2 text-ui-alert">{problem}</p>}
             <div className="mt-3 flex flex-wrap gap-3">
                 <button type="button" className={button} onClick={() => void disconnect()}>Disconnect</button>
                 <button type="button" autoFocus className={button} onClick={() => { setAsking(false); setAsked(true); setProblem(''); }}>Keep it</button>

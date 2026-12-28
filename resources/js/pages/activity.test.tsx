@@ -38,7 +38,7 @@ test('shows what happened, where and how it ended', async () => {
     const [done, skipped] = await screen.findAllByRole('listitem');
     expect(done!.textContent).toMatch(/^Backup of Set 1sams-laptop · to Office.*, .*Done38 MB added$/);
     expect(skipped!.textContent).toMatch(/Skipped: the destination couldn’t be reached$/);
-    expect([done, skipped].map((row) => row!.querySelector('.text-red-800') !== null)).toEqual([false, true]);
+    expect([done, skipped].map((row) => row!.querySelector('.text-ui-alert') !== null)).toEqual([false, true]);
 });
 
 test('a clock that was ahead is marked, and what it finished is still done', async () => {
@@ -46,7 +46,7 @@ test('a clock that was ahead is marked, and what it finished is still done', asy
     show();
 
     const row = await screen.findByRole('listitem');
-    expect(row.querySelector('.text-red-800')?.textContent).toMatch(/2099, by a clock that was wrong$/);
+    expect(row.querySelector('.text-ui-alert')?.textContent).toMatch(/2099, by a clock that was wrong$/);
     expect(row.textContent).toMatch(/Done$/);
 });
 

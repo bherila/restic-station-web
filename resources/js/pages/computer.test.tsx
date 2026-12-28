@@ -98,8 +98,8 @@ test('a success by a clock that was wrong is not reassuring', async () => {
     const ahead = { ...good, startedAt: hoursAgo(-500) };
     await show({}, [{ ...details, destinations: [{ ...destination, last: ahead, lastGoodAt: ahead.startedAt, lastCheck: ahead }] }]);
 
-    expect(screen.getByText(/^Last good backup on .*, by a clock that was wrong$/).className).toContain('text-red-800');
-    expect(screen.getByText(/^Checked on .*, by a clock that was wrong, no errors found$/).className).toContain('text-red-800');
+    expect(screen.getByText(/^Last good backup on .*, by a clock that was wrong$/).className).toContain('text-ui-alert');
+    expect(screen.getByText(/^Checked on .*, by a clock that was wrong, no errors found$/).className).toContain('text-ui-alert');
 });
 
 test('a backup that is due says since when, and one that runs says that', async () => {

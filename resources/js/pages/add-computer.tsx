@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import { api, ApiError, type Connection } from '../api/client';
 import { explain } from '../problems';
-import { button, card, mainButton } from '../styles';
+import { button, card, field, mainButton } from '../styles';
 import { ago, platformName } from '../words';
 
 const unknownCode = 'No computer is waiting with this code. Codes last 15 minutes, so check it or get a new one.';
@@ -61,18 +61,18 @@ function EnterCode({ code, setCode, problem, busy, find }: {
         <section className={card}>
             <h2 className="font-semibold">1. Get the code</h2>
             <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5">
-                <li>On the computer, run <code className="rounded bg-stone-100 px-1.5 py-0.5 break-words">restic-station-helper connect {window.location.origin}</code>.</li>
+                <li>On the computer, run <code className="rounded bg-ui-panel-hover px-1.5 py-0.5 break-words">restic-station-helper connect {window.location.origin}</code>.</li>
                 <li>Type the code it shows here. It lasts 15 minutes. A family member can read it to you over the phone.</li>
             </ol>
             <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(event: FormEvent) => { event.preventDefault(); find(); }}>
                 <label className="flex grow basis-64 flex-col gap-1 font-medium">
                     Code from the computer
-                    <input className="min-h-11 rounded-lg border border-stone-400 px-3 font-mono uppercase" value={code} onChange={(event) => setCode(event.target.value)}
+                    <input className={`${field} font-mono uppercase`} value={code} onChange={(event) => setCode(event.target.value)}
                         disabled={busy} required maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="KTRM-BQXD" />
                 </label>
                 <button type="submit" className={button} disabled={busy}>Find computer</button>
             </form>
-            {problem && <p role="alert" className="mt-3 text-red-800">{problem}</p>}
+            {problem && <p role="alert" className="mt-3 text-ui-alert">{problem}</p>}
         </section>
     );
 }
@@ -82,9 +82,9 @@ function Check({ found, busy, add, reject }: { found: Connection; busy: boolean;
         <section className={card} aria-label="Check that it’s the right one">
             <h2 className="font-semibold">2. Check that it’s the right one</h2>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-                <dt className="text-stone-600">Name</dt><dd className="font-medium break-words">{found.name}</dd>
-                <dt className="text-stone-600">System</dt><dd>{platformName(found.platform)}</dd>
-                <dt className="text-stone-600">Asked to connect</dt><dd>{ago(found.askedAt)}</dd>
+                <dt className="text-ui-fg-muted">Name</dt><dd className="font-medium break-words">{found.name}</dd>
+                <dt className="text-ui-fg-muted">System</dt><dd>{platformName(found.platform)}</dd>
+                <dt className="text-ui-fg-muted">Asked to connect</dt><dd>{ago(found.askedAt)}</dd>
             </dl>
             <p className="mt-3">Only continue if you or someone you know just started this. Nobody else should ask you to type in a code.</p>
             <div className="mt-4 flex flex-wrap gap-3">

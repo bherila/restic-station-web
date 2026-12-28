@@ -128,6 +128,14 @@ The app reads `APP_URL` for the address it shows to computers. They connect over
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
 
+## Light and dark
+
+Every page follows the device, or the choice made on auth-manager's pages when they share this site or its
+theme cookie. `public/theme.js` sets it before the page is drawn. Without JavaScript, pages are light.
+Screens name a colour by what it is for, such as `bg-card` or `text-ui-alert`. The values for both themes
+are in `bwh-ui` and `resources/css/app.css`, so a new screen needs nothing more. Tailwind's own colours,
+such as `bg-white`, are switched off.
+
 ## The page of one computer
 
 Each name under **Computers** leads to a page with that computer's backup sets: the schedule, when the next

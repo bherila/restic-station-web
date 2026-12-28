@@ -79,7 +79,7 @@ test('a backup from the future is not a good one', async () => {
 
     const status = screen.getByText('Documents').nextElementSibling!;
     expect(status.textContent).toMatch(/^Backed up on .*, by a clock that was wrong$/);
-    expect(status.className).toContain('text-red-800');
+    expect(status.className).toContain('text-ui-alert');
 });
 
 test.each([

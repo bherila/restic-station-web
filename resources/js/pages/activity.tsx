@@ -6,7 +6,7 @@ import { type Activity as Run, api, type Computer } from '../api/client';
 import { LoadProblem } from '../load-problem';
 import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
-import { button, card, mainButton } from '../styles';
+import { button, card, field, mainButton } from '../styles';
 
 type Result = 'good' | 'not_good';
 type Page = { data: Run[]; next: number | null };
@@ -41,11 +41,11 @@ export function Activity() {
         <>
             <title>Activity · Restic Station</title>
             <PageHeader title="Activity" />
-            <p className="mt-2 text-stone-700">Every backup, copy, check and cleanup, from all your computers.</p>
+            <p className="mt-2 text-ui-fg-muted">Every backup, copy, check and cleanup, from all your computers.</p>
             <div className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-4">
                 <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">
                     Computer
-                    <select className={`${button} max-w-full text-base`} value={computer} onChange={(event) => choose('computer', event.target.value)}>
+                    <select className={`${field} max-w-full`} value={computer} onChange={(event) => choose('computer', event.target.value)}>
                         <option value="">All computers</option>
                         {computer && !computers.some(({ id }) => id === computer) && <option value={computer}>One computer</option>}
                         {computers.map(({ id, name, state }) => <option key={id} value={id}>{name}{state === 'disconnected' ? ' (disconnected)' : ''}</option>)}
@@ -61,7 +61,7 @@ export function Activity() {
                 </div>
             </div>
             <History key={`${computer} ${result}`} computer={computer} result={result} />
-            <p className="mt-4 text-sm text-stone-600">History stays here when a computer is disconnected. It lists results only, never file names.</p>
+            <p className="mt-4 text-sm text-ui-fg-muted">History stays here when a computer is disconnected. It lists results only, never file names.</p>
         </>
     );
 }
