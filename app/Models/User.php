@@ -7,16 +7,17 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-/** A person who may sign in. There is no password: auth-manager holds every credential. */
+/** A person who may sign in, until CloseAccount deletes them. auth-manager holds every credential. */
 #[Fillable(['name', 'email', 'email_verified_at'])]
 #[Hidden(['remember_token', 'oauth_provider', 'oauth_subject'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, SoftDeletes;
 
     /** @return array<string, string> */
     protected function casts(): array

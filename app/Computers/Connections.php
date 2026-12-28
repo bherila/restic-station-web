@@ -100,6 +100,10 @@ final class Connections
                 return $computer;
             }
             abort_if($request->user_id === null, 409, 'Nobody has typed the code in yet.');
+            // Their account may just have been closed.
+            if (User::lockForUpdate()->find($request->user_id) === null) {
+                return null;
+            }
 
             $computer = Computer::create([
                 'user_id' => $request->user_id,
