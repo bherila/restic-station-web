@@ -108,6 +108,7 @@ try {
                 name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
                     id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
+                    days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
             }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };

@@ -67,6 +67,15 @@ paths:
     get:
       operationId: listComputers
       summary: The signed-in person's own computers, by name
+      parameters:
+        - name: dayStarts
+          in: query
+          required: false
+          description: Without it, the answer has no `days`.
+          style: form
+          explode: false
+          schema:
+            $ref: '#/components/schemas/DayStarts'
       responses:
         '200':
           description: Also lists the ones that were disconnected. Their history stays.
@@ -83,6 +92,8 @@ paths:
                       $ref: '#/components/schemas/Computer'
         '401':
           $ref: '#/components/responses/SignedOut'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /computers/{id}:
     get:
       operationId: getComputer
@@ -92,19 +103,10 @@ paths:
         - name: dayStarts
           in: query
           required: true
-          description: |
-            When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
-            1970. The browser knows, and the server doesn't need to know the browser's time zone.
           style: form
           explode: false
           schema:
-            type: array
-            minItems: 14
-            maxItems: 14
-            items:
-              type: integer
-              minimum: 0
-              maximum: 9999999999
+            $ref: '#/components/schemas/DayStarts'
       responses:
         '200':
           description: Also when it was disconnected
@@ -386,6 +388,28 @@ components:
               data:
                 $ref: '#/components/schemas/Connection'
   schemas:
+    DayStarts:
+      type: array
+      description: |
+        When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+        1970. The browser knows, and the server doesn't need to know the browser's time zone.
+      minItems: 14
+      maxItems: 14
+      items:
+        type: integer
+        minimum: 0
+        maximum: 9999999999
+    Days:
+      type: array
+      description: |
+        One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+        others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+        enough from the computer to rule one out.
+      minItems: 14
+      maxItems: 14
+      items:
+        type: string
+        enum: [good, not_good, none, unknown]
     Activity:
       type: object
       additionalProperties: false
@@ -565,6 +589,8 @@ components:
                       nullable: true
               lastBackup:
                 $ref: '#/components/schemas/LastRun'
+              days:
+                $ref: '#/components/schemas/Days'
     ComputerDetails:
       type: object
       additionalProperties: false
@@ -606,16 +632,7 @@ components:
                 nullable: true
                 description: When the computer said that the next backup is due. Null when it didn't.
               days:
-                type: array
-                minItems: 14
-                maxItems: 14
-                description: |
-                  One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
-                  others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
-                  enough from the computer to rule one out.
-                items:
-                  type: string
-                  enum: [good, not_good, none, unknown]
+                $ref: '#/components/schemas/Days'
               destinations:
                 type: array
                 items:

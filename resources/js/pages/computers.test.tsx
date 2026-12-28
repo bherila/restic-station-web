@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { Computer, Connection } from '../api/client';
 import { leaveFor } from '../navigate';
+import { dayStarts } from '../words';
 import { AddComputer } from './add-computer';
 import { Computers } from './computers';
 
@@ -39,6 +40,25 @@ async function showComputers(...computers: Computer[]) {
     render(<MemoryRouter><Computers /></MemoryRouter>);
     await screen.findAllByRole('listitem');
 }
+
+test('shows how the last 14 days of each set went', async () => {
+    const days = [...Array<'good'>(11).fill('good'), 'none' as const, 'not_good' as const, 'unknown' as const];
+    // The second is from a server that doesn't send them yet, during an update.
+    await showComputers({ ...laptop, sets: [set({ days }), set({ id: 'b', name: 'Photos' })] });
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const name = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(yesterday);
+    expect(screen.getAllByRole('img').map((bars) => bars.getAttribute('aria-label'))).toEqual([
+        `Last 14 days: 11 backed up, 1 didn’t go well (${name}), 1 no backup, 1 not heard from`,
+    ]);
+    expect(screen.getByText('Last 14 days, today on the right:').parentElement!.textContent).toMatch(/backed up.*didn’t go well.*no backup.*not heard from$/);
+    expect(answers.mock.calls.map(([, address]) => address)).toEqual([`/api/v1/computers?dayStarts=${encodeURIComponent(dayStarts().join(','))}`]);
+    cleanup();
+
+    await showComputers(laptop);
+    expect(screen.queryByText(/Last 14 days/)).toBeNull();
+});
 
 test('silence never reads as a good backup', async () => {
     await showComputers({ ...laptop, state: 'silent', lastSeenAt: hoursAgo(200), sets: [set({})] });

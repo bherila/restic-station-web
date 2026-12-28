@@ -56,7 +56,7 @@ export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
 
 export function Overdue({ set }: { set: Set }) {
     return set.overdue.map(({ kind, destination, lastSuccessAt }, index) => (
-        <p key={index} className="mt-1 w-full font-semibold wrap-anywhere text-ui-alert">
+        <p key={index} className="col-span-full mt-1 w-full font-semibold wrap-anywhere text-ui-alert">
             {kind === 'backup' ? 'Backup' : 'Copy'} to {destination} is overdue. {lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.
         </p>
     ));

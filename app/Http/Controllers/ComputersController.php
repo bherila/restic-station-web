@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Computers\Days;
 use App\Computers\Details;
 use App\Computers\Overdue;
 use App\Models\Computer;
@@ -20,28 +21,20 @@ final class ComputersController
     {
         $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
+        $days = $request->has('dayStarts') ? new Days($computers, $this->dayStarts($request)) : null;
 
-        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last))->all()]);
+        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last, $days))->all()]);
     }
 
     public function show(Request $request, string $id): JsonResponse
     {
         $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
-        $input = $request->validate(['dayStarts' => ['bail', 'required', 'string', 'regex:/^\d{1,10}(,\d{1,10}){13}$/D', function (string $name, string $value, Closure $fail): void {
-            $starts = array_map(intval(...), explode(',', $value));
-            for ($day = 1; $day < count($starts); $day++) {
-                if ($starts[$day] <= $starts[$day - 1]) {
-                    $fail('Each day has to begin after the one before.');
-
-                    return;
-                }
-            }
-        }]]);
-        $dayStarts = array_map(intval(...), explode(',', $input['dayStarts']));
+        $only = new Collection([$computer]);
+        $days = new Days($only, $this->dayStarts($request));
 
         return response()->json(['data' => [
-            'computer' => $this->describe($computer, $this->lastBackups(new Collection([$computer]))),
-            'sets' => Details::sets($computer, $dayStarts),
+            'computer' => $this->describe($computer, $this->lastBackups($only)),
+            'sets' => Details::sets($computer, $days),
         ]]);
     }
 
@@ -62,11 +55,28 @@ final class ComputersController
         return response()->noContent();
     }
 
+    /** @return non-empty-list<int> */
+    private function dayStarts(Request $request): array
+    {
+        $input = $request->validate(['dayStarts' => ['bail', 'required', 'string', 'regex:/^\d{1,10}(,\d{1,10}){13}$/D', function (string $name, string $value, Closure $fail): void {
+            $starts = array_map(intval(...), explode(',', $value));
+            for ($day = 1; $day < count($starts); $day++) {
+                if ($starts[$day] <= $starts[$day - 1]) {
+                    $fail('Each day has to begin after the one before.');
+
+                    return;
+                }
+            }
+        }]]);
+
+        return array_map(intval(...), explode(',', $input['dayStarts']));
+    }
+
     /**
      * @param  array<string, array<string, mixed>>  $last
      * @return array<string, mixed>
      */
-    private function describe(Computer $computer, array $last): array
+    private function describe(Computer $computer, array $last, ?Days $days = null): array
     {
         $state = $computer->state();
         $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
@@ -90,6 +100,7 @@ final class ComputersController
                 'running' => $set['running'],
                 'overdue' => $overdue->summary($set),
                 'lastBackup' => $last[$computer->id.' '.strtolower($set['id'])] ?? null,
+                ...($days === null ? [] : ['days' => $days->of($computer, $set['id'])]),
             ], $computer->sets ?? []),
         ];
     }
