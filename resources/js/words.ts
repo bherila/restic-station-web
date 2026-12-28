@@ -126,11 +126,11 @@ export function keepsFewer(now: Keep, wanted: Keep): boolean {
     return !every(wanted) && (every(now) || kindsToKeep.some((kind) => (now[kind] ?? 0) > (wanted[kind] ?? 0)));
 }
 
-/** More backups in the same time push older ones out sooner, unless every backup is kept. An unknown schedule counts as a rare one. */
-export function deletesSooner(now: Schedule, wanted: Schedule, keep: Keep): boolean {
+/** Below 0 when it would back up more often, and 0 for another time. An unknown schedule counts as a rare one. */
+export function howRare(now: Schedule, wanted: Schedule): number {
     const minutes = ({ kind, minutes }: Schedule) => find({ everyMinutes: minutes ?? 0, hourly: 60, daily: 1440, weekly: 10080 }, kind) ?? Infinity;
 
-    return kindsToKeep.some((kind) => keep[kind] !== null) && minutes(wanted) < minutes(now);
+    return Math.sign(minutes(wanted) - minutes(now));
 }
 
 const refusals: Record<string, string> = {

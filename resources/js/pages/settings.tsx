@@ -7,7 +7,7 @@ import { LoadProblem } from '../load-problem';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { button, card, field, mainButton } from '../styles';
-import { dayStarts, type Keep, deletesSooner, keepsFewer, keepText, kindsToKeep, scheduleText } from '../words';
+import { dayStarts, howRare, type Keep, keepsFewer, keepText, kindsToKeep, scheduleText } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Wanted = { name: string; folders: string[]; schedule: Details['schedule']; keep: Keep };
@@ -17,7 +17,7 @@ const link = 'inline-flex min-h-11 items-center text-sm underline underline-offs
 const notFound = { 404: 'You can’t see this computer, or it doesn’t exist.' };
 /** In another order they are the same. */
 const sameFolders = (one: string[], other: string[]) => one.every((folder) => other.includes(folder)) && other.every((folder) => one.includes(folder));
-const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+const same = (one: object, other: object) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort());
 
 export function SettingsPage() {
     const { id, set } = useParams<'id' | 'set'>();
@@ -78,7 +78,8 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
     };
     const nothing = Object.keys(changes).length === 0;
     const fewer = keepsFewer(now.keep, wanted.keep);
-    const sooner = deletesSooner(now.schedule, wanted.schedule, wanted.keep);
+    // Whatever this set keeps: others in the same repository may delete older backups.
+    const rarer = howRare(now.schedule, wanted.schedule);
 
     async function send(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -148,9 +149,9 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
                 {!nothing && (
                     <p className="mt-3">
                         {fewer && <strong className="block">Keeping fewer backups deletes older ones for good.</strong>}
-                        {sooner && !fewer && <strong className="block">Backing up more often deletes older backups sooner.</strong>}
-                        {fewer || sooner || changes.folders ? 'Someone at the computer has to say yes first.'
-                            : changes.schedule ? 'The computer does this by itself, but not twice in a short time.' : 'The computer does this by itself.'}
+                        {rarer < 0 && !fewer && <strong className="block">Backing up more often can delete older backups sooner.</strong>}
+                        {fewer || changes.folders || (changes.schedule && rarer <= 0) ? 'Someone at the computer has to say yes first.'
+                            : changes.schedule ? 'The computer does this by itself, unless the next backup would come sooner than planned. Then someone there has to say yes first.' : 'The computer does this by itself.'}
                         {' '}It picks this up at its next contact, usually within an hour while it’s awake. Until then it keeps its settings.
                     </p>
                 )}

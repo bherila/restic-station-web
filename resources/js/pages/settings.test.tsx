@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { ComputerDetails } from '../api/client';
-import { deletesSooner, keepsFewer, keepText } from '../words';
+import { howRare, keepsFewer, keepText } from '../words';
 import { SettingsPage } from './settings';
 
 vi.mock('../navigate', () => ({ leaveFor: vi.fn() }));
@@ -43,15 +43,19 @@ const changes = () => screen.getByRole('region', { name: 'Your changes' }).textC
 const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send changes' }));
 const sent = () => answer.mock.calls.filter(([method]) => method === 'PUT').map(([, address, body]) => [address, body]);
 
-test('backing up more often needs a yes when older backups are deleted', async () => {
+test('backing up more often, or at another time, needs a yes', async () => {
     const each = (kind: 'hourly' | 'daily') => ({ ...details.schedule, kind });
-    expect([deletesSooner(each('daily'), each('hourly'), keep), deletesSooner(each('daily'), each('hourly'), none), deletesSooner(each('hourly'), each('daily'), keep), deletesSooner({ ...details.schedule, kind: 'lunar' }, each('weekly' as 'daily'), keep)])
-        .toEqual([true, false, false, true]);
+    expect([howRare(each('daily'), each('hourly')), howRare(each('hourly'), each('daily')), howRare(each('daily'), each('daily')), howRare({ ...details.schedule, kind: 'lunar' }, each('weekly' as 'daily'))])
+        .toEqual([-1, 1, 0, -1]);
     await show();
     type('Name of the backup set', 'Papers');
     expect(changes()).toContain('The computer does this by itself. It');
     fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'hourly' } });
-    expect(changes()).toContain('Backing up more often deletes older backups sooner.Someone at the computer has to say yes first.');
+    expect(changes()).toContain('Backing up more often can delete older backups sooner.Someone at the computer has to say yes first.');
+    fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'daily' } });
+    expect(changes()).not.toContain('yes');
+    type('At', '22:15');
+    expect(changes()).toContain('10:15 PMSomeone at the computer has to say yes first.');
 });
 
 test('sends only what someone changed, and goes back to the computer', async () => {
@@ -66,7 +70,7 @@ test('sends only what someone changed, and goes back to the computer', async () 
     expect(changes()).toContain('Name: not any more: Documents Papers');
     expect(changes()).toContain('When: not any more: Every day at 9:00 PM Every Monday at 8:30 PM');
     expect(changes()).toContain('Keeps: not any more: 7 daily and 12 monthly backups 14 daily and 12 monthly backups');
-    expect(changes()).toContain('The computer does this by itself, but not twice in a short time.');
+    expect(changes()).toContain('The computer does this by itself, unless the next backup would come sooner than planned.');
     expect(changes()).not.toContain('for good');
     send();
 
