@@ -5,7 +5,7 @@
     "description": "Web console for Restic Station: see and look after backups on several computers.",
     "require": {
         "php": "^8.5",
-        "bherila/auth-laravel": "^0.35.3",
+        "bherila/auth-laravel": "^0.35.4",
         "bherila/auth-manager": "0.1.57",
         "laravel/framework": "^13.46"
     },
