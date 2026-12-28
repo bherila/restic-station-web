@@ -37,3 +37,12 @@
         --control: #7c7c84;
     }
 }
+
+/* High contrast modes replace every background, and only the background shows which button is chosen. */
+@media (forced-colors: active) {
+    [aria-pressed='true'] {
+        forced-color-adjust: none;
+        background-color: SelectedItem;
+        color: SelectedItemText;
+    }
+}

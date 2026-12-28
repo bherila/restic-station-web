@@ -121,6 +121,13 @@ try {
         const chosen = page.getByRole('button', { name: 'Any result', pressed: true });
         assert.ok(await chosen.evaluate((button) => getComputedStyle(button).color !== getComputedStyle(button).backgroundColor));
 
+        // High contrast replaces every background, and the chosen one still has to look chosen.
+        await page.emulateMedia({ forcedColors: 'active' });
+        const colors = await page.locator('button[aria-pressed]').evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).backgroundColor));
+        assert.equal(colors.length, 3);
+        assert.ok(colors[0] !== colors[1] && colors[1] === colors[2], colors.join(' '));
+        await page.emulateMedia({ forcedColors: null });
+
         await page.goto('https://console.example.test/computers/one');
         await page.getByRole('link', { name: 'All activity of this computer' }).waitFor();
         await page.evaluate(() => document.fonts.ready);
