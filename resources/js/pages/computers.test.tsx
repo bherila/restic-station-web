@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false,
     silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
@@ -373,4 +373,10 @@ test('overdue work shows the last success and identifies the affected mirror', a
     expect(screen.getByText(/Copy to Spare is overdue. Last success 2 days ago/)).toBeTruthy();
     expect(screen.getByText(/Backup to Office is overdue. No success reported/)).toBeTruthy();
     expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
+});
+
+test('says whose computer it is, except for the reader’s own', async () => {
+    await showComputers(laptop, { ...laptop, id: 'b', name: 'kims-laptop', owner: { id: 2, name: 'Kim Example' } });
+
+    expect(screen.getAllByText(/Restic Station 0/).map((line) => line.textContent)).toEqual(['macOS · Restic Station 0.1.7', 'Kim Example · macOS · Restic Station 0.1.7']);
 });

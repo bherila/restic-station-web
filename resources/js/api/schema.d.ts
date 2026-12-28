@@ -48,7 +48,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The signed-in person's own computers, by name */
+        /** The computers that the signed-in person may see, by name */
         get: operations["listComputers"];
         put?: never;
         post?: never;
@@ -65,15 +65,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** More about one of the signed-in person's own computers */
+        /** More about one of the computers that the signed-in person may see */
         get: operations["getComputer"];
         put?: never;
         post?: never;
-        /** End a computer's access. Its history stays, and it keeps backing up. */
+        /**
+         * End a computer's access. Its history stays, and it keeps backing up.
+         * @description For its owner and for managers
+         */
         delete: operations["disconnectComputer"];
         options?: never;
         head?: never;
-        /** Change what the console does for one computer. The computer itself doesn't change. */
+        /** Change when the signed-in person gets an email about one of their own computers */
         patch: operations["updateComputer"];
         trace?: never;
     };
@@ -85,11 +88,83 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What the signed-in person's own computers did, newest first
+         * What the computers did that the signed-in person may see, newest first
          * @description Also from computers that were disconnected. By when it started, or when it arrived if a
          *     computer's clock was ahead.
          */
         get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who can see the signed-in person's computers, and whose computers they can see */
+        get: operations["getPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Decide what someone can see. Only for managers. */
+        put: operations["changeRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{id}/care": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop someone from looking after the signed-in person. Managers keep seeing everyone. */
+        delete: operations["endCare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who changed what, newest first
+         * @description Managers get everything. Others get what they changed, what was changed about them, and what was
+         *     changed about people they look after.
+         */
+        get: operations["listChanges"];
         put?: never;
         post?: never;
         delete?: never;
@@ -210,6 +285,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                owner: components["schemas"]["Owner"];
             };
             /** @description `backup`, `copy`, `check`, `prune`, `purge`, `restore`, `init`, or something newer */
             kind: string;
@@ -281,7 +357,10 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "connected" | "silent" | "disconnected";
-            /** @description Its own time, or null when it has the same as the person's other computers */
+            owner: components["schemas"]["Owner"];
+            /** @description Someone who only looks after its owner can't */
+            mayDisconnect: boolean;
+            /** @description Its own time, or null when it has the same as its owner's other computers */
             silentAfterDays: number | null;
             /** Format: date-time */
             connectedAt: string;
@@ -380,6 +459,72 @@ export interface components {
             /** @description A category, as described in computer-api.yaml */
             problem: string | null;
         } | null;
+        Role: {
+            /** @description Sees everyone's computers, can disconnect them, and decides who can see what */
+            manager: boolean;
+            /** @description The people whose computers they see */
+            looksAfter: number[];
+        };
+        People: {
+            /** @description Everyone else who can see the signed-in person's computers */
+            seenBy: {
+                id: number;
+                name: string;
+                manager: boolean;
+                looksAfterYou: boolean;
+            }[];
+            /** @description The people whom the signed-in person looks after */
+            looksAfter: {
+                id: number;
+                name: string;
+            }[];
+            /** @description Null for someone who isn't a manager */
+            everyone: {
+                id: number;
+                name: string;
+                /** Format: email */
+                email: string;
+                manager: boolean;
+                looksAfter: number[];
+                /** @description How many are connected */
+                computers: number;
+            }[] | null;
+        };
+        Change: {
+            id: number;
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer */
+            what: string;
+            /** Format: date-time */
+            madeAt: string;
+            /** @description Null when nobody did it in the console */
+            madeBy: {
+                id: number;
+                /** @description Empty when the account was deleted */
+                name: string;
+                you: boolean;
+            } | null;
+            /** @description Whose role or computer it is */
+            person: {
+                id: number;
+                /** @description Empty when the account was deleted */
+                name: string;
+                you: boolean;
+            };
+            /** @description Who may look after that person from then on, or may no longer */
+            carer: {
+                id: number;
+                /** @description Empty when the account was deleted */
+                name: string;
+                you: boolean;
+            } | null;
+            /** @description What the computer was called then */
+            computer: string | null;
+        };
+        /** @description Whose computer it is, or null for the signed-in person's own */
+        Owner: {
+            id: number;
+            name: string;
+        } | null;
         Person: {
             name: string;
             /** Format: email */
@@ -401,6 +546,15 @@ export interface components {
         };
         /** @description The identity provider can't confirm the session right now. Try again later. */
         SignInUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The signed-in person may not do this */
+        Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -448,6 +602,7 @@ export interface components {
         };
     };
     parameters: {
+        PersonId: number;
         Id: string;
     };
     requestBodies: {
@@ -592,6 +747,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -662,6 +818,128 @@ export interface operations {
             };
             401: components["responses"]["SignedOut"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    getPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managers also get everyone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["People"];
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+        };
+    };
+    changeRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    now: components["schemas"]["Role"];
+                    before: components["schemas"]["Role"];
+                };
+            };
+        };
+        responses: {
+            /** @description Changed. It counts from their next request. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Their role is no longer the one in `before`. Nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not as described here, someone who isn't here, or nobody would be a manager any more. Nothing was changed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    endCare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description They no longer look after the signed-in person */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listChanges: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the last answer, for what comes after it */
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 50 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Change"][];
+                        /** @description Send it as `before` to get older ones. Null when there are none. */
+                        next: number | null;
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
             422: components["responses"]["Invalid"];
         };
     };

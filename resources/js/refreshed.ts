@@ -6,10 +6,11 @@ const refreshEvery = 60_000;
 
 /**
  * What the server says now, asked again every minute while someone looks. A failure replaces what was
- * there, so nothing old looks current. A new `load` is asked at once, so keep it the same between renders.
+ * there, so nothing old looks current; `last` is what was there. A new `load` is asked at once, so keep it the same between renders.
  */
 export function useRefreshed<T>(load: (signal: AbortSignal) => Promise<T>, byStatus?: Record<number, string>) {
     const [data, setData] = useState<T | null>(null);
+    const [last, setLast] = useState<T | null>(null);
     const [problem, setProblem] = useState('');
     const [attempt, setAttempt] = useState(0);
     const reload = useCallback(() => setAttempt((count) => count + 1), []);
@@ -27,7 +28,7 @@ export function useRefreshed<T>(load: (signal: AbortSignal) => Promise<T>, bySta
             cancel = () => { clearTimeout(timeout); request.abort(); };
             try {
                 const fresh = await load(request.signal);
-                if (!request.signal.aborted) { setData(fresh); setProblem(''); }
+                if (!request.signal.aborted) { setData(fresh); setLast(fresh); setProblem(''); }
             } catch (error) {
                 if (!request.signal.aborted) { setData(null); setProblem(explain(error, byStatus)); }
             } finally {
@@ -47,5 +48,5 @@ export function useRefreshed<T>(load: (signal: AbortSignal) => Promise<T>, bySta
         };
     }, [load, byStatus, attempt]);
 
-    return { data, problem, reload };
+    return { data, last, problem, reload };
 }

@@ -1,16 +1,16 @@
 import { PageHeader } from 'bwh-ui';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useParams } from 'react-router';
 
 import { type Activity, api, type Computer, type ComputerDetails } from '../api/client';
+import { AskFirst } from '../ask-first';
 import { Days, DaysLegend } from '../days';
 import { LoadProblem } from '../load-problem';
-import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
 import { ComputerStatus, Problems, SetStatus } from '../status';
-import { button, card } from '../styles';
-import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, scheduleText } from '../words';
+import { card } from '../styles';
+import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, scheduleText, withOwner } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
@@ -19,7 +19,7 @@ type Loaded = ComputerDetails & { runs: Activity[]; starts: number[] };
 
 const mostRuns = 10;
 const link = 'inline-flex min-h-11 items-center underline underline-offset-4';
-const notFound = { 404: 'This computer isn’t one of yours.' };
+const notFound = { 404: 'You can’t see this computer, or it doesn’t exist.' };
 
 export function ComputerPage() {
     const { id } = useParams<'id'>();
@@ -55,7 +55,7 @@ function Page({ id }: { id: string }) {
 function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed: () => void }) {
     return (
         <>
-            <p className="mt-2 text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
+            <p className="mt-2 text-ui-fg-muted wrap-anywhere">{computer.owner && `${computer.owner.name}’s computer · `}{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
             <ComputerStatus computer={computer} />
 
             <h2 className="mt-8 text-lg font-semibold">Backup sets</h2>
@@ -83,7 +83,8 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
                 </>
             )}
 
-            {computer.state !== 'disconnected' && <Disconnect computer={computer} changed={changed} />}
+            {computer.owner === null && <p className="mt-8"><a className={link} href="/people">Who can see your computers</a></p>}
+            {computer.mayDisconnect && computer.state !== 'disconnected' && <Disconnect computer={computer} changed={changed} />}
         </>
     );
 }
@@ -146,30 +147,9 @@ function DestinationRow({ destination: { label, primary, reachable, last, lastGo
 }
 
 function Disconnect({ computer, changed }: { computer: Computer; changed: () => void }) {
-    const [asking, setAsking] = useState(false);
-    const [asked, setAsked] = useState(false);
-    const [problem, setProblem] = useState('');
-
-    async function disconnect() {
-        try {
-            await api('delete', '/computers/{id}', { path: { id: computer.id } });
-            changed();
-        } catch (error) {
-            setProblem(explain(error));
-        }
-    }
-
-    const question = `Disconnect ${computer.name}? It keeps backing up, but stops reporting here. What it already reported stays.`;
-
-    // The keyboard goes along with what opens and closes.
-    return asking ? (
-        <div role="group" aria-label={question} className={`mt-8 ${card}`}>
-            <p className="wrap-anywhere">{question}</p>
-            {problem && <p role="alert" className="mt-2 text-ui-alert">{problem}</p>}
-            <div className="mt-3 flex flex-wrap gap-3">
-                <button type="button" className={button} onClick={() => void disconnect()}>Disconnect</button>
-                <button type="button" autoFocus className={button} onClick={() => { setAsking(false); setAsked(true); setProblem(''); }}>Keep it</button>
-            </div>
-        </div>
-    ) : <button type="button" autoFocus={asked} className={`mt-8 ${button}`} onClick={() => setAsking(true)}>Disconnect this computer</button>;
+    return (
+        <AskFirst className="mt-8" action="Disconnect this computer" yes="Disconnect" no="Keep it" done={changed}
+            question={`Disconnect ${withOwner(computer.name, computer.owner)}? It keeps backing up, but stops reporting here. What it already reported stays.`}
+            run={() => api('delete', '/computers/{id}', { path: { id: computer.id } })} byStatus={{ 403: 'You can’t disconnect this computer any more.' }} />
+    );
 }

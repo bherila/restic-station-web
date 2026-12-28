@@ -10,6 +10,7 @@ import { Alerts } from './pages/alerts';
 import { ComputerPage } from './pages/computer';
 import { Computers } from './pages/computers';
 import { NotFound } from './pages/not-found';
+import { People } from './pages/people';
 import { button } from './styles';
 
 /** The frame around every screen: the menu, who is signed in, and the screen itself. */
@@ -96,6 +97,7 @@ export function Console() {
                 { label: 'Computers', href: '/', icon: 'layout-grid', active: pathname === '/' || pathname.startsWith('/computers/') },
                 { label: 'Activity', href: '/activity', icon: 'rotate-ccw-clock', active: pathname === '/activity' },
                 { label: 'Alerts', href: '/alerts', icon: 'bell', active: pathname === '/alerts' },
+                { label: 'People', href: '/people', icon: 'users', active: pathname === '/people' },
             ] }]}>
                 <main className="p-4 sm:p-6 lg:p-8">
                     <Routes>
@@ -104,6 +106,7 @@ export function Console() {
                         <Route path="/computers/:id" element={<ComputerPage />} />
                         <Route path="/activity" element={<Activity />} />
                         <Route path="/alerts" element={<Alerts />} />
+                        <Route path="/people" element={<People />} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
                 </main>

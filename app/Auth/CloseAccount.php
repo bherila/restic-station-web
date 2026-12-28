@@ -2,6 +2,7 @@
 
 namespace App\Auth;
 
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
 use App\Models\User;
@@ -32,13 +33,21 @@ final class CloseAccount implements IdentityTombstoneHandler
                 return;
             }
 
-            Computer::whereBelongsTo($person)->lockForUpdate()->get()->each->disconnect();
+            Computer::whereBelongsTo($person)->lockForUpdate()->get()
+                // Returns nothing, because each() stops at false, which is the answer for one that was disconnected before.
+                ->each(function (Computer $computer): void {
+                    $computer->disconnect();
+                });
             DB::table('sessions')->where('user_id', $person->id)->delete();
 
+            DB::table('looks_after')->where('carer_id', $person->id)->orWhere('person_id', $person->id)->delete();
+
             // Someone else may get the address, and addresses are unique.
-            $person->forceFill(['name' => '', 'email' => "deleted-$person->id", 'email_verified_at' => null, 'remember_token' => null,
+            $person->forceFill(['name' => '', 'is_manager' => false, 'email' => "deleted-$person->id", 'email_verified_at' => null, 'remember_token' => null,
                 'alert_email_failing_since' => null, 'alert_email_tried_at' => null])->save();
             $person->delete();
+            // One line for all that ended with it.
+            Change::note(Change::CLOSED, null, $person);
         }, attempts: 3);
     }
 }

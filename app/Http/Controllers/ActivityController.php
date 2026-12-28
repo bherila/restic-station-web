@@ -4,10 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Computer;
 use App\Models\Run;
+use App\People\Reach;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** What the signed-in person's own computers did, newest first. */
+/** What the computers did that the signed-in person may see, newest first. */
 final class ActivityController
 {
     private const int AT_ONCE = 50;
@@ -19,7 +20,7 @@ final class ActivityController
             'result' => ['in:good,not_good'],
             'before' => ['integer', 'min:1'],
         ]);
-        $computers = Computer::whereBelongsTo($request->user())
+        $computers = Reach::computers($request->user())->with('user')
             ->when($ask['computer'] ?? null, fn ($query, string $id) => $query->whereKey(strtolower($id)))->get()->keyBy('id');
         abort_if(isset($ask['computer']) && $computers->isEmpty(), 404);
 
@@ -43,7 +44,8 @@ final class ActivityController
         return response()->json([
             'data' => $page->map(fn (Run $run): array => [
                 'id' => $run->id,
-                'computer' => ['id' => $run->computer_id, 'name' => $computers[$run->computer_id]->name],
+                'computer' => ['id' => $run->computer_id, 'name' => $computers[$run->computer_id]->name,
+                    'owner' => $computers[$run->computer_id]->ownerFor($request->user())],
                 'kind' => $run->kind,
                 // What it is called now, as on the other pages.
                 'set' => $names[$run->computer_id][$run->set_id] ?? $run->set_name,

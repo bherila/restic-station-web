@@ -6,40 +6,46 @@ use App\Computers\Days;
 use App\Computers\Details;
 use App\Computers\Failing;
 use App\Computers\Overdue;
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\Run;
+use App\Models\User;
+use App\People\Reach;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
-/** The signed-in person's own computers. Everything starts from their id, never from the address alone. */
+/** The computers that the signed-in person may see. Everything starts from who they are, never from the address alone. */
 final class ComputersController
 {
     public function index(Request $request): JsonResponse
     {
-        $computers = Computer::whereBelongsTo($request->user())->with('user')->orderBy('name')->orderBy('id')->get();
+        $viewer = $request->user();
+        $computers = Reach::computers($viewer)->with('user')->orderBy('name')->orderBy('id')->get();
         $last = $this->lastBackups($computers);
         $failing = new Failing($computers);
         $days = $request->has('dayStarts') ? new Days($computers, $this->dayStarts($request)) : null;
 
-        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($computer, $last, $failing, $days))->all()]);
+        return response()->json(['data' => $computers->map(fn (Computer $computer): array => $this->describe($viewer, $computer, $last, $failing, $days))->all()]);
     }
 
     public function show(Request $request, string $id): JsonResponse
     {
-        $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
+        $computer = Reach::computers($request->user())->findOrFail($id);
         $only = new Collection([$computer]);
         $days = new Days($only, $this->dayStarts($request));
 
         return response()->json(['data' => [
-            'computer' => $this->describe($computer, $this->lastBackups($only), new Failing($only)),
+            'computer' => $this->describe($request->user(), $computer, $this->lastBackups($only), new Failing($only)),
             'sets' => Details::sets($computer, $days),
         ]]);
     }
 
+    /** When its owner gets an email. So nobody else can change it, whatever they may see. */
     public function update(Request $request, string $id): Response
     {
         $computer = Computer::whereBelongsTo($request->user())->findOrFail($id);
@@ -52,7 +58,17 @@ final class ComputersController
 
     public function destroy(Request $request, string $id): Response
     {
-        Computer::whereBelongsTo($request->user())->findOrFail($id)->disconnect();
+        $seen = Reach::computers($request->user())->findOrFail($id);
+        DB::transaction(function () use ($seen, $request): void {
+            // Their role may just have ended. People before computers, as in CloseAccount.
+            $people = User::whereKey([$request->user()->id, $seen->user_id])->orderBy('id')->lockForUpdate()->get();
+            $computer = Computer::lockForUpdate()->findOrFail($seen->id);
+            $viewer = $people->find($request->user()->id);
+            abort_unless($viewer !== null && Reach::mayDisconnect($viewer, $computer), 403);
+            if ($computer->disconnect()) {
+                Change::note(Change::DISCONNECTED, $viewer, $computer->user, computer: $computer->name);
+            }
+        }, attempts: 3);
 
         return response()->noContent();
     }
@@ -78,7 +94,7 @@ final class ComputersController
      * @param  array<string, array<string, mixed>>  $last
      * @return array<string, mixed>
      */
-    private function describe(Computer $computer, array $last, Failing $failing, ?Days $days = null): array
+    private function describe(User $viewer, Computer $computer, array $last, Failing $failing, ?Days $days = null): array
     {
         $state = $computer->state();
         $overdue = new Overdue($state === 'connected' ? $computer->work ?? [] : []);
@@ -86,6 +102,8 @@ final class ComputersController
         return [
             'id' => $computer->id,
             'name' => $computer->name,
+            'owner' => $computer->ownerFor($viewer),
+            'mayDisconnect' => Reach::mayDisconnect($viewer, $computer),
             'platform' => $computer->platform,
             'version' => $computer->version,
             'state' => $state,

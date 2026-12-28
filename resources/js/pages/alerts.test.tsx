@@ -14,14 +14,16 @@ const alerts: AlertsData = {
     email: 'sam@example.com', emailProblem: null, choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 },
 };
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: 14,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: 14,
     connectedAt: '2026-03-01T12:00:00Z', lastSeenAt: '2026-03-01T12:00:00Z', needsAttention: false, sets: [],
 };
 
 async function show(changes: Partial<AlertsData> = {}, change: () => Response = done) {
     const gone: Computer = { ...laptop, id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'gone', state: 'disconnected' };
+    // Someone who looks after Kim sees this one, but only Kim gets emails about it.
+    const kims: Computer = { ...laptop, id: '6f9619ff-8b86-d011-b42d-00c04fc964f2', name: 'kims-laptop', owner: { id: 2, name: 'Kim' } };
     answers.mockImplementation((method, address) => method !== 'GET' ? change()
-        : json({ data: address.endsWith('/alerts') ? { ...alerts, ...changes } : [laptop, gone] }));
+        : json({ data: address.endsWith('/alerts') ? { ...alerts, ...changes } : [laptop, gone, kims] }));
     render(<Alerts />);
     await screen.findByRole('button', { name: 'Save' });
 }
@@ -38,6 +40,7 @@ test('shows what is chosen, and saves only what was changed for a computer', asy
     expect(screen.getAllByRole<HTMLInputElement>('checkbox').map((box) => box.checked)).toEqual([true, true, true]);
     expect(screen.getByLabelText<HTMLSelectElement>('sams-laptop').value).toBe('14');
     expect(screen.queryByLabelText('gone')).toBeNull();
+    expect(screen.queryByLabelText('kims-laptop')).toBeNull();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /A backup fails twice/ }));
     fireEvent.change(screen.getByLabelText('Email me about silence after'), { target: { value: '7' } });

@@ -46,6 +46,8 @@ final class CheckInTest extends TestCase
         $answer->assertExactJson(['data' => [[
             'id' => $this->computer->id,
             'name' => 'sams-laptop',
+            'owner' => null,
+            'mayDisconnect' => true,
             'platform' => 'linux',
             'version' => '0.1.7',
             'state' => 'connected',
