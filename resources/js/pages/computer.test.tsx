@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -24,7 +24,7 @@ const details: Details = {
     destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
-    id, name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
+    id, name: 'sams-laptop', owner: null, mayDisconnect: true, mayRemove: false, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
     sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };
@@ -213,4 +213,15 @@ test('says whose computer it is, and offers only what the reader may do', async 
 
     await show();
     expect(screen.getByRole('link', { name: 'Who can see your computers' }).getAttribute('href')).toBe('/people');
+});
+
+test('a manager removes a disconnected computer, and goes back to the list', async () => {
+    await show({ state: 'disconnected', mayRemove: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove this computer' }));
+    screen.getByText(/^Remove sams-laptop and its history here\?/);
+    answers.mockImplementation(() => new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove for good' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).toBeNull());
+    expect(answers.mock.calls.at(-1)).toEqual(['DELETE', `/api/v1/computers/${id}/history`]);
 });

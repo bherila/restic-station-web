@@ -4,6 +4,7 @@ use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AlertsController;
 use App\Http\Controllers\ComputersController;
 use App\Http\Controllers\ConnectionRequestController;
+use App\Http\Controllers\InvitationsController;
 use App\Http\Controllers\MeController;
 use App\Http\Controllers\PeopleController;
 use App\Http\Controllers\SignInController;
@@ -24,6 +25,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/computers', [ComputersController::class, 'index']);
     Route::get('/computers/{id}', [ComputersController::class, 'show'])->whereUuid('id');
     Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
+    Route::delete('/computers/{id}/history', [ComputersController::class, 'remove'])->whereUuid('id');
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
 
     Route::get('/activity', ActivityController::class);
@@ -31,6 +33,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/people', [PeopleController::class, 'index']);
     Route::put('/people/{id}/role', [PeopleController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
     Route::delete('/people/{id}/care', [PeopleController::class, 'stop'])->where('id', '[1-9][0-9]{0,17}');
+    Route::post('/invitations', [InvitationsController::class, 'store']);
+    Route::delete('/invitations/{id}', [InvitationsController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
     Route::get('/changes', [PeopleController::class, 'changes']);
 
     Route::get('/alerts', [AlertsController::class, 'show']);

@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Change;
 use App\Models\Computer;
+use App\Models\Invitation;
 use App\Models\User;
+use App\People\Invitations;
 use App\People\Reach;
 use App\People\RoleRefused;
 use App\People\Roles;
@@ -32,6 +34,14 @@ final readonly class PeopleController
                 'looksAfterYou' => $carers->contains($person->id)])->all(),
             'looksAfter' => User::whereIn('id', $this->roles->looksAfter($viewer))->orderBy('name')->orderBy('id')->get()->map(self::name(...))->all(),
             'everyone' => $viewer->is_manager ? $this->everyone() : null,
+            // Null when nobody can invite from here, or this person may not.
+            'invitations' => $viewer->is_manager && Invitations::available() ? Invitation::with('inviter')->orderBy('email')->get()->map(fn (Invitation $invitation): array => [
+                'id' => $invitation->id, 'email' => $invitation->email, 'expiresAt' => $invitation->invitation_id === null ? null : $invitation->expires_at->toIso8601ZuluString(),
+                'invitedBy' => $invitation->inviter?->name,
+            ])->all() : null,
+            'leftBehind' => $viewer->is_manager ? Reach::leftBehind()->orderBy('name')->orderBy('id')->get()->map(fn (Computer $computer): array => [
+                'id' => $computer->id, 'name' => $computer->name, 'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
+            ])->all() : [],
         ]]);
     }
 

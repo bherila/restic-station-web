@@ -1,6 +1,6 @@
 import { PageHeader } from 'bwh-ui';
 import { useCallback } from 'react';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 
 import { type Activity, api, type Computer, type ComputerDetails } from '../api/client';
 import { AskFirst } from '../ask-first';
@@ -10,7 +10,7 @@ import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
 import { ComputerStatus, Problems, SetStatus } from '../status';
 import { card } from '../styles';
-import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, scheduleText, withOwner } from '../words';
+import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, removeQuestion, removing, scheduleText, withOwner } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
@@ -53,6 +53,8 @@ function Page({ id }: { id: string }) {
 }
 
 function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed: () => void }) {
+    const navigate = useNavigate();
+
     return (
         <>
             <p className="mt-2 text-ui-fg-muted wrap-anywhere">{computer.owner && `${computer.owner.name}’s computer · `}{platformName(computer.platform)} · Restic Station {computer.version} · Added {ago(computer.connectedAt)}</p>
@@ -85,6 +87,10 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
 
             {computer.owner === null && <p className="mt-8"><a className={link} href="/people">Who can see your computers</a></p>}
             {computer.mayDisconnect && computer.state !== 'disconnected' && <Disconnect computer={computer} changed={changed} />}
+            {computer.mayRemove && (
+                <AskFirst className="mt-8" action="Remove this computer" yes="Remove for good" no="Keep it" done={() => void navigate('/')}
+                    byStatus={removing} question={removeQuestion(withOwner(computer.name, computer.owner))} run={() => api('delete', '/computers/{id}/history', { path: { id: computer.id } })} />
+            )}
         </>
     );
 }

@@ -14,6 +14,8 @@ const people = {
     seenBy: [{ id: 1, name, manager: true, looksAfterYou: false }, { id: 2, name, manager: false, looksAfterYou: true }],
     looksAfter: [{ id: 2, name }],
     everyone: [1, 2, 3].map((id) => ({ id, name, email: `${name}${id}@example.com`, manager: id === 1, looksAfter: id === 2 ? [1, 3] : [], computers: id })),
+    invitations: [{ id: 1, email: `${name}@example.com`, expiresAt: new Date(Date.now() + 86_400_000), invitedBy: name }],
+    leftBehind: [{ id: 'old', name, lastSeenAt: new Date() }],
 };
 const themeScript = readFileSync('public/theme.js', 'utf8');
 
@@ -110,21 +112,22 @@ try {
             if (path === '/theme.js') return route.fulfill({ contentType: 'text/javascript', body: themeScript });
             if (path === '/api/v1/alerts') return route.fulfill({ json: { data: alerts } });
             if (path === '/api/v1/people/2/role') return route.fulfill({ status: 409, json: {} });
+            if (path === '/api/v1/invitations') return route.fulfill({ json: { data: { link: `https://auth.example.com/${name}`, emailSent: true } } });
             if (path === '/api/v1/people') return route.fulfill({ json: { data: people } });
             if (path === '/api/v1/changes') return route.fulfill({ json: { next: 1, data: [{
                 id: 2, what: 'looked_after', madeAt: new Date(), madeBy: { id: 1, name, you: false }, person: { id: 2, name, you: false }, carer: { id: 1, name, you: false }, computer: null,
             }, { id: 1, what: 'disconnected', madeAt: new Date(), madeBy: null, person: { id: 2, name, you: false }, carer: null, computer: name }] } });
             if (path === '/api/v1/me') return route.fulfill({ json: { data: { name: 'Sam' } } });
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
-                name: 'Laptop', owner: { id: 1, name }, mayDisconnect: true, platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
+                name: 'Laptop', owner: { id: 1, name }, mayDisconnect: true, mayRemove: true, platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
                     id: status, name, overdue: [], failing: [{ kind: 'copy', destination: name, status, startedAt: new Date(), problem: 'storage_full' }], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
-            }, { name: 'Good', owner: null, mayDisconnect: true, platform: 'linux', version: '1', id: 'two', state: 'connected', overdueKnown: false, lastSeenAt: new Date(), sets: [] }] } });
+            }, { name: 'Good', owner: null, mayDisconnect: true, mayRemove: true, platform: 'linux', version: '1', id: 'two', state: 'connected', overdueKnown: false, lastSeenAt: new Date(), sets: [] }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
             if (path === '/api/v1/computers/one') return route.fulfill({ json: { data: {
-                computer: { name, owner: { id: 1, name }, mayDisconnect: true, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
+                computer: { name, owner: { id: 1, name }, mayDisconnect: true, mayRemove: true, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
                     sets: [{ id: 'set', name, lastBackup: last, failing: [], overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
                 sets: [{ schedule: { kind: 'daily', hour: 1, minute: 0 }, nextDue: new Date(),
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
@@ -190,6 +193,11 @@ try {
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save');
         await page.getByRole('button', { name: 'Stop sharing' }).click();
+        await page.getByRole('button', { name: /^Remove / }).click();
+        await page.getByRole('button', { name: 'Remove for good' }).waitFor();
+        await page.getByLabel('Their email address').fill('kim@example.com');
+        await page.getByRole('button', { name: 'Invite', exact: true }).click();
+        await page.getByLabel('Link for kim@example.com').waitFor();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 

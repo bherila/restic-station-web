@@ -26,6 +26,18 @@ final class Reach
         return Computer::whereIn('user_id', self::people($viewer)->select('id'));
     }
 
+    /** @return Builder<Computer> what deleted accounts left behind. Only for managers, who can only remove it. */
+    public static function leftBehind(): Builder
+    {
+        return Computer::whereIn('user_id', User::onlyTrashed()->select('id'));
+    }
+
+    /** The history of a computer goes for good, so it has to be disconnected first. */
+    public static function mayRemove(User $viewer, Computer $computer): bool
+    {
+        return $viewer->is_manager && $computer->disconnected_at !== null;
+    }
+
     /** Looking after someone is not enough to stop their computers from reporting. */
     public static function mayDisconnect(User $viewer, Computer $computer): bool
     {

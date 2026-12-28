@@ -15,9 +15,9 @@ const robin = { id: 2, name: 'Robin Rivera', email: 'robin@example.com', manager
 const sam = { id: 3, name: 'Sam Rivera', email: 'sam@example.com', manager: false, looksAfter: [], computers: 2 };
 const forSam: PeopleData = {
     seenBy: [{ id: 1, name: 'Alex Rivera', manager: true, looksAfterYou: true }, { id: 2, name: 'Robin Rivera', manager: false, looksAfterYou: true }],
-    looksAfter: [], everyone: null,
+    looksAfter: [], everyone: null, invitations: null, leftBehind: [],
 };
-const forAlex: PeopleData = { seenBy: [], looksAfter: [], everyone: [alex, robin, sam] };
+const forAlex: PeopleData = { seenBy: [], looksAfter: [], everyone: [alex, robin, sam], invitations: null, leftBehind: [] };
 
 let people: PeopleData;
 let changes: Change[];
@@ -147,7 +147,10 @@ test('the log says who changed what', async () => {
     const [me, kim, gone] = [{ id: 1, name: 'Alex', you: true }, { id: 2, name: 'Kim', you: false }, { id: 3, name: '', you: false }];
     const madeAt = new Date().toISOString();
     changes = [
-        { id: 8, what: 'closed', madeBy: null, person: gone, carer: null, computer: null, madeAt },
+        { id: 11, what: 'closed', madeBy: null, person: gone, carer: null, computer: null, madeAt },
+        { id: 10, what: 'joined', madeBy: me, person: kim, carer: null, computer: null, madeAt },
+        { id: 9, what: 'joined', madeBy: null, person: kim, carer: null, computer: null, madeAt },
+        { id: 8, what: 'removed', madeBy: me, person: gone, carer: null, computer: 'old', madeAt },
         { id: 7, what: 'manager', madeBy: null, person: me, carer: null, computer: null, madeAt },
         { id: 6, what: 'not_manager', madeBy: me, person: kim, carer: null, computer: null, madeAt },
         { id: 5, what: 'not_looked_after', madeBy: kim, person: gone, carer: me, computer: null, madeAt },
@@ -161,6 +164,9 @@ test('the log says who changed what', async () => {
 
     expect(rows('Changes').map((text) => text!.replace(/( · )?Today, .*/, ''))).toEqual([
         'An account was deleted',
+        'Kim joinedinvited by you',
+        'Kim joined',
+        'old was removed with its historyfrom a deleted account · by you',
         'You became a manageron the server',
         'Kim stopped being a managerby you',
         'You stopped looking after a deleted accountby Kim',
@@ -246,4 +252,94 @@ test('an answer that comes late leaves another form open, and nothing is cancell
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole('form', { name: 'What Robin Rivera can see' })).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^Manager/).checked).toBe(true);
+});
+
+const kims = { id: 5, email: 'kim@example.com', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), invitedBy: 'Alex Rivera' };
+const invite = (email: string) => {
+    fireEvent.change(screen.getByLabelText('Their email address'), { target: { value: email } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+};
+
+test('a manager invites someone, and gets the link once', async () => {
+    await show({ ...forAlex, invitations: [] });
+    change.mockImplementation(() => json({ data: { link: 'https://auth.example.com/invitations/x', emailSent: true } }));
+    people = { ...forAlex, invitations: [kims] };
+    invite(' kim@example.com ');
+
+    expect((await screen.findByLabelText<HTMLInputElement>('Link for kim@example.com')).value).toBe('https://auth.example.com/invitations/x');
+    expect(screen.getByText(/^kim@example.com gets an email/)).toBeTruthy();
+    expect(change.mock.calls).toEqual([['POST', '/api/v1/invitations', { email: 'kim@example.com' }]]);
+    await waitFor(() => expect(rows('Invited')).toEqual([expect.stringMatching(/^kim@example\.comHasn’t signed in yet\. The link works until Tomorrow, .* · invited by Alex RiveraInvite againEnd invitation$/)]));
+
+    change.mockImplementation(() => json({ data: { link: 'https://auth.example.com/invitations/y', emailSent: false } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite kim@example.com again' }));
+    await screen.findByText(/^The email to kim@example.com couldn’t be sent/);
+    expect(screen.getByLabelText<HTMLInputElement>('Link for kim@example.com').value).toBe('https://auth.example.com/invitations/y');
+});
+
+test('says why someone wasn’t invited, and keeps the address', async () => {
+    await show({ ...forAlex, invitations: [] });
+    change.mockImplementation(() => json({}, 409));
+    invite('sam@example.com');
+
+    expect((await screen.findByRole('alert')).textContent).toBe('sam@example.com: Someone with this address is here already, or is just being invited.');
+    expect(screen.getByLabelText<HTMLInputElement>('Their email address').value).toBe('sam@example.com');
+});
+
+test('an answer that got lost is shown as such', async () => {
+    await show({ ...forAlex, invitations: [] });
+    change.mockImplementation(() => json({}, 504));
+    people = { ...forAlex, invitations: [{ ...kims, expiresAt: null }] };
+    invite('kim@example.com');
+
+    expect((await screen.findByRole('alert')).textContent).toContain('the email may have gone out or not');
+    await waitFor(() => expect(rows('Invited')[0]).toContain('Nobody knows whether the email went out. If it did, its link works · invited by Alex Rivera'));
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
+    expect(screen.getByText(/They may get one more email/)).toBeTruthy();
+});
+
+test('a link is gone once its invitation ended, and a new address stays', async () => {
+    await show({ ...forAlex, invitations: [kims] });
+    let answer = (_: Response) => {};
+    change.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response);
+    invite('kim@example.com');
+    fireEvent.change(screen.getByLabelText('Their email address'), { target: { value: 'lee@example.com' } });
+    answer(json({ data: { link: 'https://auth.example.com/invitations/x', emailSent: true } }));
+    await screen.findByLabelText('Link for kim@example.com');
+    expect(screen.getByLabelText<HTMLInputElement>('Their email address').value).toBe('lee@example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
+    change.mockImplementationOnce(() => new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'End it' }));
+    await waitFor(() => expect(screen.queryByLabelText('Link for kim@example.com')).toBeNull());
+});
+
+test('an invitation can be ended, and an expired one says so', async () => {
+    await show({ ...forAlex, invitations: [{ ...kims, expiresAt: '2026-01-01T00:00:00Z', invitedBy: null }] });
+    expect(rows('Invited')[0]).toMatch(/^kim@example\.comThe link has expiredInvite/);
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
+    people = { ...forAlex, invitations: [] };
+    fireEvent.click(screen.getByRole('button', { name: 'End it' }));
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Invited' })).toBeNull());
+    expect(change.mock.calls).toEqual([['DELETE', '/api/v1/invitations/5', undefined]]);
+});
+
+test('without invitations set up there is nothing to invite with', async () => {
+    await show(forAlex);
+    expect(screen.queryByRole('heading', { name: 'Invite someone' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Computers of deleted accounts' })).toBeNull();
+});
+
+test('a manager removes what a deleted account left behind, after a question', async () => {
+    await show({ ...forAlex, leftBehind: [{ id: 'x', name: 'old-laptop', lastSeenAt: null }] });
+    expect(rows('Computers of deleted accounts')).toEqual(['old-laptopNever reportedRemove']);
+    fireEvent.click(screen.getByRole('button', { name: /^Remove / }));
+    screen.getByText('Remove old-laptop and its history here? This can’t be undone. Its backups stay where they are.');
+    expect(change).not.toHaveBeenCalled();
+
+    people = forAlex;
+    fireEvent.click(screen.getByRole('button', { name: 'Remove for good' }));
+    await waitFor(() => expect(screen.queryByText('old-laptop')).toBeNull());
+    expect(change.mock.calls).toEqual([['DELETE', '/api/v1/computers/x/history', undefined]]);
 });

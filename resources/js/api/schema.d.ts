@@ -80,6 +80,26 @@ export interface paths {
         patch: operations["updateComputer"];
         trace?: never;
     };
+    "/computers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget a disconnected computer and its history. Only for managers.
+         * @description Its backups stay where they are. Also for what a deleted account left behind.
+         */
+        delete: operations["removeComputer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/activity": {
         parameters: {
             query?: never;
@@ -147,6 +167,44 @@ export interface paths {
         post?: never;
         /** Stop someone from looking after the signed-in person. Managers keep seeing everyone. */
         delete: operations["endCare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let someone new sign in here. Only for managers.
+         * @description auth-manager sends the email. Whoever accepts sees only their own computers at first. Inviting the
+         *     same address again ends the earlier link.
+         */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End an invitation that nobody accepted yet. Only for managers. */
+        delete: operations["revokeInvitation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -360,6 +418,8 @@ export interface components {
             owner: components["schemas"]["Owner"];
             /** @description Someone who only looks after its owner can't */
             mayDisconnect: boolean;
+            /** @description A manager can, once it is disconnected */
+            mayRemove: boolean;
             /** @description Its own time, or null when it has the same as its owner's other computers */
             silentAfterDays: number | null;
             /** Format: date-time */
@@ -489,14 +549,33 @@ export interface components {
                 /** @description How many are connected */
                 computers: number;
             }[] | null;
+            /** @description Who was invited and hasn't signed in yet. Null for someone who can't invite, or when it isn't set up. */
+            invitations: {
+                id: number;
+                email: string;
+                /**
+                 * Format: date-time
+                 * @description Null when no answer came from auth-manager. It may have sent an email with a link that works.
+                 */
+                expiresAt: string | null;
+                invitedBy: string | null;
+            }[] | null;
+            /** @description Computers of deleted accounts. Only managers get them, and can only remove them. */
+            leftBehind: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: date-time */
+                lastSeenAt: string | null;
+            }[];
         };
         Change: {
             id: number;
-            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer */
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, or something newer */
             what: string;
             /** Format: date-time */
             madeAt: string;
-            /** @description Null when nobody did it in the console */
+            /** @description Null when nobody did it in the console. Whoever invited them for `joined`. */
             madeBy: {
                 id: number;
                 /** @description Empty when the account was deleted */
@@ -784,6 +863,38 @@ export interface operations {
             422: components["responses"]["Invalid"];
         };
     };
+    removeComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description It is still connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listActivity: {
         parameters: {
             query?: {
@@ -912,6 +1023,121 @@ export interface operations {
             };
             401: components["responses"]["SignedOut"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Invited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Lets whoever has that address in. Only shown this once. */
+                            link: string;
+                            emailSent: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            /** @description They are here already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["TooMany"];
+            /** @description auth-manager can't invite anyone now, or this console isn't set up for it */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No answer came from auth-manager. It may have sent the email, and the invitation is listed. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its link no longer works */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description They have accepted it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooMany"];
+            /** @description auth-manager can't do it now, or this console isn't set up for it */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No answer came from auth-manager. The link may still work. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listChanges: {

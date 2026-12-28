@@ -118,7 +118,7 @@ final class LostAccessTest extends TestCase
         $this->assertStringNotContainsString('sam', strtolower(json_encode($account->getAttributes())));
         $this->assertNotNull($this->computer->refresh()->disconnected_at);
         $this->assertNotNull($next->refresh()->disconnected_at);
-        $this->assertSame([[Change::CLOSED, $this->person->id, null]], Change::get()->map(fn (Change $change) => [$change->what, $change->person_id, $change->made_by])->all());
+        $this->assertSame([[Change::CLOSED, $this->person->id, null]], Change::where('what', '!=', Change::JOINED)->get()->map(fn (Change $change) => [$change->what, $change->person_id, $change->made_by])->all());
         $this->assertSame(2, $this->computer->runs()->count());
         $this->assertDatabaseCount('connection_requests', 0);
         // A computer that hears this stops reporting. Its backups go on.
