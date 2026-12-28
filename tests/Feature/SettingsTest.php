@@ -123,6 +123,12 @@ final class SettingsTest extends TestCase
         $this->details()->assertJsonPath('data.sets.0.change.name', 'Letters')->assertJsonPath('data.sets.0.change.status', 'open');
         $this->answer($first, 'applied')->assertNoContent();
         $this->wanted()->assertJsonPath('data.0.id', $second);
+
+        // Taking back the last one doesn't bring an earlier one back.
+        $this->ask(['name' => 'Bills'])->assertNoContent();
+        $this->actingAs($this->sam)->deleteJson($this->address())->assertNoContent();
+        $this->wanted()->assertExactJson(['data' => []]);
+        $this->deleteJson($this->address())->assertConflict();
     }
 
     public function test_a_change_can_be_taken_back_until_the_computer_answers(): void
@@ -134,8 +140,12 @@ final class SettingsTest extends TestCase
         $this->details()->assertJsonPath('data.sets.0.change', null);
         $this->assertDescribed($this->deleteJson($address)->assertConflict(), 'delete', '/api/v1/computers/{id}/sets/{set}/change');
 
+        // A refusal is no news any more.
+        $id = SettingsChange::sole()->id;
+        $this->answer($id, 'refused', 'said_no')->assertNoContent();
+        $this->details()->assertJsonPath('data.sets.0.change', null);
         // It was just being applied, and then that is what happened.
-        $this->answer(SettingsChange::sole()->id, 'applied')->assertNoContent();
+        $this->answer($id, 'applied')->assertNoContent();
         $this->details()->assertJsonPath('data.sets.0.change.status', 'applied');
     }
 
@@ -151,7 +161,9 @@ final class SettingsTest extends TestCase
 
         $this->ask(['name' => 'Papers'], $this->sam)->assertNoContent();
         $this->wanted()->assertJsonCount(1, 'data');
-        $this->sam->delete();
+        $manager = User::factory()->create(['is_manager' => true]);
+        $this->ask(['name' => 'Papers'], $manager)->assertNoContent();
+        $manager->delete();
         $this->wanted()->assertExactJson(['data' => []]);
     }
 
@@ -175,6 +187,8 @@ final class SettingsTest extends TestCase
         $this->wanted()->assertExactJson(['data' => []]);
         $this->details()->assertJsonPath('data.remoteChanges', false)->assertJsonPath('data.sets.0.change.status', 'refused')->assertJsonPath('data.sets.0.change.reason', 'turned_off');
         $this->assertDescribed($this->ask(['name' => 'Letters'])->assertConflict(), 'put', '/api/v1/computers/{id}/sets/{set}/change');
+        $this->checkIn(['remoteChanges' => false]);
+        $this->ask(['name' => 'Letters'])->assertConflict();
     }
 
     public function test_only_what_the_computer_has_now_can_be_changed(): void
