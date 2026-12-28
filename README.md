@@ -141,6 +141,11 @@ such as `bg-white`, are switched off.
 Each backup set shows how it is doing now and how its last 14 days went, by the same rules as on the page of
 one computer.
 
+A computer comes first, under **Needs attention**, exactly when something on its card is marked as wrong: no
+good last backup of a set, an overdue backup or copy, a problem that the computer itself reports, or
+silence. That is earlier than an alert, which waits for a second failure or for days of silence. A computer
+that someone disconnected never comes first.
+
 ## The page of one computer
 
 Each name under **Computers** leads to a page with that computer's backup sets: the schedule, when the next

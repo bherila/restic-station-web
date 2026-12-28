@@ -62,6 +62,56 @@ test('shows how the last 14 days of each set went', async () => {
     expect(screen.queryByText(/Last 14 days/)).toBeNull();
 });
 
+const names = (title: string) => within(screen.getByRole('region', { name: title })).getAllByRole('heading', { level: 3 }).map((name) => name.textContent);
+
+test('what needs attention comes first, and otherwise the order stays', async () => {
+    await showComputers(
+        { ...laptop, id: '1', name: 'a-fine', sets: [set({})] }, { ...laptop, id: '2', name: 'b-silent', state: 'silent' },
+        { ...laptop, id: '3', name: 'c-new', state: 'new', lastSeenAt: null, connectedAt: hoursAgo(1) },
+        { ...laptop, id: '4', name: 'd-failed', sets: [set({}), set({ id: 'x', lastBackup: { status: 'failed', startedAt: hoursAgo(2), problem: null } })] },
+    );
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)).toEqual(['Needs attention', 'Other computers']);
+    expect([names('Needs attention'), names('Other computers')]).toEqual([['b-silent', 'd-failed'], ['a-fine', 'c-new']]);
+    cleanup();
+
+    await showComputers({ ...laptop, state: 'silent' });
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+    cleanup();
+
+    await showComputers(laptop);
+    expect([screen.getAllByRole('region').length, names('All computers')]).toEqual([1, ['sams-laptop']]);
+});
+
+test.each<[string, boolean, Partial<Computer>]>([
+    ['good', false, { sets: [set({})] }],
+    ['no sets', false, {}],
+    ['backing up now', false, { sets: [set({ running: true })] }],
+    ['history still arriving', false, { moreRuns: true, sets: [set({})] }],
+    ['very many sets', false, { partialConfiguration: true, sets: [set({})] }],
+    ['just connected', false, { state: 'new', lastSeenAt: null, connectedAt: hoursAgo(23) }],
+    ['connected, but no report', true, { state: 'new', lastSeenAt: null, connectedAt: hoursAgo(25) }],
+    ['silent', true, { state: 'silent', sets: [set({})] }],
+    ['the computer says so', true, { needsAttention: true, sets: [set({})] }],
+    ['a set says so', true, { sets: [set({ needsAttention: true })] }],
+    ['no backup yet', true, { sets: [set({ lastBackup: null })] }],
+    ['a warning', true, { sets: [set({ lastBackup: { status: 'warning', startedAt: hoursAgo(2), problem: null } })] }],
+    ['an unknown result', true, { sets: [set({ lastBackup: { status: 'something_new', startedAt: hoursAgo(2), problem: null } })] }],
+    ['a clock ahead', true, { sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(-90), problem: null } })] }],
+    ['a copy overdue', true, { sets: [set({ overdue: [{ kind: 'copy', destination: 'Spare', lastSuccessAt: null }] })] }],
+])('needs attention exactly when its card marks something: %s', async (_, expected, changes) => {
+    await showComputers({ ...laptop, ...changes });
+
+    const card = within(screen.getByRole('region', { name: expected ? 'Needs attention' : 'All computers' })).getAllByRole('list')[0]!;
+    expect(card.querySelector('.text-ui-alert') !== null).toBe(expected);
+});
+
+test('nobody has to look at a computer that was disconnected', async () => {
+    await showComputers({ ...laptop, state: 'disconnected', needsAttention: true, sets: [set({ needsAttention: true, lastBackup: null })] });
+
+    expect(names('All computers')).toEqual(['sams-laptop']);
+});
+
 test('silence never reads as a good backup', async () => {
     await showComputers({ ...laptop, state: 'silent', lastSeenAt: hoursAgo(200), sets: [set({})] });
 
@@ -126,7 +176,7 @@ test('a computer can need attention although its sets are fine', async () => {
 test('text from a computer is only ever text', async () => {
     await showComputers({ ...laptop, name: '<img src=x onerror=alert(1)>' });
 
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('<img src=x onerror=alert(1)>');
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('<img src=x onerror=alert(1)>');
     expect(document.querySelector('img')).toBeNull();
 });
 

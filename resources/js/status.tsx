@@ -1,7 +1,8 @@
 import { Icon } from 'bwh-ui';
 
 import type { Computer } from './api/client';
-import { ago, isAhead, problemText } from './words';
+import { isGood, isQuiet } from './attention';
+import { ago, problemText } from './words';
 
 type Set = Computer['sets'][number];
 
@@ -20,7 +21,7 @@ function contact({ state, lastSeenAt, connectedAt }: Computer): string {
 export function ComputerStatus({ computer }: { computer: Computer }) {
     return (
         <>
-            <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-ui-alert' : ''}`}>{contact(computer)}</p>
+            <p className={`mt-3 ${isQuiet(computer) ? 'font-semibold text-ui-alert' : ''}`}>{contact(computer)}</p>
             {computer.partialConfiguration && <p className="mt-3 font-semibold">Some backup sets or destinations may be missing from this report.</p>}
             {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
@@ -34,7 +35,7 @@ export function ComputerStatus({ computer }: { computer: Computer }) {
 export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
     const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length;
     const last = set.lastBackup;
-    const good = last?.status === 'success' && !set.needsAttention && !isAhead(last.startedAt);
+    const good = isGood(set);
     const why = problemText(last?.problem ?? null);
     let text = 'No backup yet';
     if (last !== null) {

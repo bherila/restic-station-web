@@ -1,6 +1,7 @@
 import { PageHeader } from 'bwh-ui';
 
 import { api, type Computer } from '../api/client';
+import { needsAttention } from '../attention';
 import { Days, DaysLegend } from '../days';
 import { LoadProblem } from '../load-problem';
 import { useRefreshed } from '../refreshed';
@@ -31,23 +32,35 @@ export function Computers() {
                 </div>
             )}
             {computers?.some(({ sets }) => sets.some((set) => set.days)) && <div className="mt-6 text-sm text-ui-fg-muted"><DaysLegend /></div>}
-            {data && data.computers.length > 0 && (
-                <ul className="mt-6 flex flex-col gap-4" role="list">
-                    {data.computers.map((computer) => <ComputerCard key={computer.id} computer={computer} starts={data.starts} />)}
-                </ul>
-            )}
+            {data && <Groups {...data} />}
         </>
     );
+}
+
+function Groups({ computers, starts }: { computers: Computer[]; starts: number[] }) {
+    const urgent = computers.filter((computer) => needsAttention(computer));
+    const others = computers.filter((computer) => !urgent.includes(computer));
+
+    // The second title promises nothing: a computer there may just not have reported yet.
+    return [{ title: 'Needs attention', group: urgent }, { title: urgent.length > 0 ? 'Other computers' : 'All computers', group: others }]
+        .filter(({ group }) => group.length > 0).map(({ title, group }) => (
+            <section key={title} className="mt-6" aria-label={title}>
+                <h2 className={urgent.length > 0 ? 'text-lg font-semibold' : 'sr-only'}>{title}</h2>
+                <ul className="mt-3 flex flex-col gap-4" role="list">
+                    {group.map((computer) => <ComputerCard key={computer.id} computer={computer} starts={starts} />)}
+                </ul>
+            </section>
+        ));
 }
 
 function ComputerCard({ computer, starts }: { computer: Computer; starts: number[] }) {
     return (
         <li className={card}>
-            <h2 className="font-semibold break-words">
+            <h3 className="font-semibold break-words">
                 <a className="inline-flex min-h-11 max-w-full items-center underline underline-offset-4" href={`/computers/${computer.id}`}>
                     <span className="min-w-0 break-words">{computer.name}</span>
                 </a>
-            </h2>
+            </h3>
             <p className="text-sm text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <ComputerStatus computer={computer} />
             <ul className="mt-3 flex flex-col gap-2" role="list">
