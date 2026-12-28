@@ -68,6 +68,30 @@ const tooFaint = () => {
     return { read, faint, page: over([getComputedStyle(document.body).backgroundColor]) };
 };
 
+/** Whether the control that has the keyboard's focus shows it: a line of 2 pixels that stands out from what is around it. */
+const showsFocus = () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const light = (colors) => {
+        for (const color of colors) {
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+        }
+        return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map((part) => part / 255)
+            .reduce((sum, part, index) => sum + [0.2126, 0.7152, 0.0722][index] * (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4), 0);
+    };
+    const element = document.activeElement;
+    const { outlineStyle, outlineWidth, outlineOffset, outlineColor } = getComputedStyle(element);
+    // Inside the control its own background is around the line, and outside it the page's.
+    const inside = parseFloat(outlineOffset) < 0;
+    const back = [];
+    for (let up = inside ? element : element.parentElement; up; up = up.parentElement) back.unshift(getComputedStyle(up).backgroundColor);
+    const [high, low] = [light(back), light([...back, outlineColor])].sort((a, b) => b - a);
+    return {
+        name: `${element.tagName} ${element.textContent.slice(0, 30)}`, body: element === document.body,
+        shown: outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2 && Math.abs(parseFloat(outlineOffset)) >= 2 && (high + 0.05) / (low + 0.05) >= 3,
+    };
+};
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
     for (const width of [320, 375]) {
@@ -126,6 +150,10 @@ try {
         const colors = await page.locator('button[aria-pressed]').evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).backgroundColor));
         assert.equal(colors.length, 3);
         assert.ok(colors[0] !== colors[1] && colors[1] === colors[2], colors.join(' '));
+        await chosen.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        assert.ok((await page.evaluate(showsFocus)).shown);
         await page.emulateMedia({ forcedColors: null });
 
         await page.goto('https://console.example.test/computers/one');
@@ -146,6 +174,17 @@ try {
                 assert.deepEqual(faint, [], `${colorScheme} ${address}`);
                 assert.ok(read > 8);
                 assert.equal(back[0] > 128, colorScheme === 'light');
+
+                const controls = [];
+                for (;;) {
+                    await page.keyboard.press('Tab');
+                    const { name: control, shown, body } = await page.evaluate(showsFocus);
+                    if (body) break;
+                    // The first link of all has a frame of its own.
+                    if (controls.push(control) > 1) assert.ok(shown, `${colorScheme} ${address}: ${control}`);
+                    assert.ok(controls.length < 60);
+                }
+                assert.ok(controls.length > 4, controls.join());
             }
         }
         assert.ok(await page.evaluate(() => {

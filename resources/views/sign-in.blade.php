@@ -6,7 +6,7 @@
     @if ($ready)
         <p class="mt-3 text-ui-fg-muted">See the backups of your computers in one place.</p>
         <a href="{{ route('oauth.redirect') }}"
-           class="mt-6 flex min-h-11 items-center justify-center rounded-lg bg-ui-fg px-4 font-medium text-card hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-fg">
+           class="mt-6 flex min-h-11 items-center justify-center rounded-lg bg-ui-fg px-4 font-medium text-card hover:opacity-90">
             Continue to sign in
         </a>
     @else
