@@ -22,7 +22,7 @@ export function Days({ days, starts }: { days: DayState[]; starts: number[] }) {
         .map(({ state, on }) => `${on.length} ${dayStates[state].text}${state === 'not_good' ? ` (${on.join(', ')})` : ''}`);
 
     return (
-        <span role="img" aria-label={`Last 14 days: ${counts.join(', ')}`} className="flex h-6 items-end gap-1">
+        <span role="img" aria-label={`Last 14 days: ${counts.join(', ')}`} className="flex h-6 min-w-0 items-end gap-1">
             {days.map((state, index) => <Bar key={index} state={state} title={`${names[index]}: ${dayStates[state].text}`} />)}
         </span>
     );

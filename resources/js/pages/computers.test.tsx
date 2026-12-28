@@ -53,10 +53,12 @@ test('shows how the last 14 days of each set went', async () => {
         `Last 14 days: 11 backed up, 1 didn’t go well (${name}), 1 no backup, 1 not heard from`,
     ]);
     expect(screen.getByText('Last 14 days, today on the right:').parentElement!.textContent).toMatch(/backed up.*didn’t go well.*no backup.*not heard from$/);
+    expect(new Set([...document.querySelectorAll('p span[class*="w-2.5"]')].map((bar) => bar.className)).size).toBe(4);
     expect(answers.mock.calls.map(([, address]) => address)).toEqual([`/api/v1/computers?dayStarts=${encodeURIComponent(dayStarts().join(','))}`]);
     cleanup();
 
-    await showComputers(laptop);
+    // Nothing to explain without any bars.
+    await showComputers({ ...laptop, sets: [set({})] });
     expect(screen.queryByText(/Last 14 days/)).toBeNull();
 });
 

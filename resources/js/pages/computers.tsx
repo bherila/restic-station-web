@@ -30,7 +30,7 @@ export function Computers() {
                     <p className="mt-2 text-ui-fg-muted">Add the first one to see here whether its backups run.</p>
                 </div>
             )}
-            {computers?.some(({ sets }) => sets.length > 0) && <div className="mt-6 text-sm text-ui-fg-muted"><DaysLegend /></div>}
+            {computers?.some(({ sets }) => sets.some((set) => set.days)) && <div className="mt-6 text-sm text-ui-fg-muted"><DaysLegend /></div>}
             {data && data.computers.length > 0 && (
                 <ul className="mt-6 flex flex-col gap-4" role="list">
                     {data.computers.map((computer) => <ComputerCard key={computer.id} computer={computer} starts={data.starts} />)}

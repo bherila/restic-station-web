@@ -156,7 +156,12 @@ final class ComputerDetailsTest extends TestCase
             DB::enableQueryLog();
             $this->list($this->dayStarts('UTC'));
 
-            return count(DB::getQueryLog());
+            $queries = array_column(DB::getQueryLog(), 'query');
+            foreach (preg_grep('/\bruns\b/', $queries) as $query) {
+                $this->assertMatchesRegularExpression('/ where .*computer_id. in \(/', $query, 'It must not read what other people\'s computers did.');
+            }
+
+            return count($queries);
         };
         $one = $count();
         Computer::factory()->count(5)->for($this->computer->user)->create(['sets' => $this->computer->refresh()->sets, 'last_seen_at' => now()]);

@@ -165,6 +165,14 @@ try {
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
 
+        // Someone can make the text twice as large.
+        for (const [address, text] of [['/', 'Last 14 days'], ['/computers/one', 'Recent activity']]) {
+            await page.goto('https://console.example.test' + address);
+            await page.getByText(text).first().waitFor();
+            await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, address);
+        }
+
         // Every screen in both themes, and paper is always light.
         for (const colorScheme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme });

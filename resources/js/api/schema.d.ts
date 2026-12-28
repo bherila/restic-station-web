@@ -200,6 +200,8 @@ export interface components {
          * @description One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
          *     others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
          *     enough from the computer to rule one out.
+         *
+         *     A `Computer` has it only in the list of all computers, and only when `dayStarts` was sent.
          */
         Days: ("good" | "not_good" | "none" | "unknown")[];
         Activity: {
