@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\Change;
 use App\Models\Invitation;
 use App\Models\User;
+use App\People\Invitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
@@ -87,6 +89,36 @@ final class InvitationsTest extends TestCase
         $this->provider->assertRevoked(1, actor: 'subject1');
         $this->assertSame(0, Invitation::count());
         $this->deleteJson($address)->assertNotFound();
+    }
+
+    public function test_one_that_was_sent_again_meanwhile_is_the_one_that_ends(): void
+    {
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $seen = Invitation::sole();
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+
+        app(Invitations::class)->revoke(auth()->user(), $seen);
+
+        $this->provider->assertRevoked(2, actor: 'subject1');
+        $this->assertSame(0, Invitation::count());
+    }
+
+    public function test_two_managers_take_turns_with_an_address(): void
+    {
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $address = '/api/v1/invitations/'.Invitation::sole()->id;
+        $other = Cache::lock('invitation:'.hash('sha256', 'kim@example.com'), 60);
+        $this->assertTrue($other->get());
+
+        $this->assertDescribed($this->deleteJson($address)->assertTooManyRequests(), 'delete', '/api/v1/invitations/{id}');
+        $this->postJson('/api/v1/invitations', ['email' => 'Kim@example.com'])->assertTooManyRequests();
+        $this->postJson('/api/v1/invitations', ['email' => 'lee@example.com'])->assertOk();
+        $this->provider->assertRequestCount(2);
+
+        $other->release();
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $this->deleteJson($address)->assertNoContent();
+        $this->assertSame(['lee@example.com'], Invitation::pluck('email')->all());
     }
 
     public function test_one_that_was_accepted_meanwhile_is_not_ended(): void
