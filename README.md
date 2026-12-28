@@ -149,22 +149,46 @@ serve it over HTTPS only.
 
 Choose **Add a computer** and follow the steps there: the computer shows a code, you type it in here,
 and someone at the computer says yes to you. The computer then reports its status by itself. It never
-sends file names, folder names, repository addresses, passwords or log text.
+sends file names, repository addresses, passwords or log text, and folder names only if it takes
+[changes from here](#change-settings).
 
 A computer belongs to the person who connected it. [Others see it](#people) only if they are a manager or look after
-that person. Disconnecting one ends its access at once and keeps what it already reported.
+that person. Disconnecting one ends its access at once and keeps the history of its backups.
 
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
+
+## Change settings
+
+A computer can take changes of its settings from here. That is off until someone at the computer allows it there:
+
+```sh
+restic-station-helper remote-changes allow
+```
+
+Then everyone who sees the computer can ask, on its page, for another name of a backup set, other folders, another
+schedule, or other numbers of backups to keep. Nothing else can be changed from here.
+
+The computer picks a change up at its next contact and has the last word. It checks the change by its own rules, and
+refuses it if the settings were changed there meanwhile. It applies a new name, a new schedule and keeping more
+backups by itself. For other folders, for keeping fewer backups, or for backing up more often while older backups are
+deleted, someone at the computer has to say yes first, because then backups are deleted for good, or sooner. The same
+goes for another new schedule within a day. Its page here says what became of a change, and an open one can be taken
+back there. A change also ends when whoever asked for it may no longer see the computer.
+
+`restic-station-helper remote-changes stop` on the computer ends it. The computer then no longer sends the names of its
+folders either, the ones that are known here are forgotten, and open changes are refused.
 
 ## People
 
 Under **People**, everyone sees who can see their computers, and what those people can do. There are three roles:
 
 - **Uses their own computers**, like everyone at first.
-- **Looks after others** also sees the computers of the people a manager chose. They can't disconnect them.
-- **Manager** sees everyone's computers, can disconnect and remove them, invites people, and decides who can see what.
+- **Looks after others** also sees the computers of the people a manager chose, and can ask for other
+  [settings](#change-settings) there. They can't disconnect them.
+- **Manager** sees everyone's computers, can ask for other settings there, can disconnect and remove them, invites
+  people, and decides who can see what.
 
 Nobody can open files, delete backups or run anything on a computer from here, whatever their role.
 Emails about a computer go only to its owner, who alone decides when.
@@ -187,10 +211,10 @@ forgotten a month after its link expired.
 **Removing a computer** forgets it and its history here. A manager can do that once it is disconnected, on its page.
 Its backups stay where they are.
 
-Someone who is looked after can end that under **People**. Everything about roles, everyone who joined, and every
-computer that was connected, disconnected or removed, is listed there under **Changes**. A deleted account is one line, which stands for its
-roles and all its computers. Managers see all of it, and others see what concerns
-them or the people they look after.
+Someone who is looked after can end that under **People**. Everything about roles, everyone who joined, every
+computer that was connected, disconnected or removed, and every change of settings that someone asked for, is
+listed there under **Changes**. A deleted account is one line, which stands for its roles and all its computers.
+Managers see all of it, and others see what concerns them or the people they look after.
 
 ## Light and dark
 

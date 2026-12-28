@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Computer\CheckInController;
 use App\Http\Controllers\Computer\ConnectionController;
+use App\Http\Controllers\Computer\SettingsChangesController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -14,4 +15,8 @@ Route::middleware('computer')->group(function (): void {
     Route::post('/connection/confirm', [ConnectionController::class, 'confirm']);
     Route::delete('/connection', [ConnectionController::class, 'destroy']);
 });
-Route::post('/check-ins', CheckInController::class)->middleware('computer:connected');
+Route::middleware('computer:connected')->group(function (): void {
+    Route::post('/check-ins', CheckInController::class);
+    Route::get('/settings-changes', [SettingsChangesController::class, 'index']);
+    Route::post('/settings-changes/{id}/answer', [SettingsChangesController::class, 'answer'])->where('id', '[1-9][0-9]{0,17}');
+});

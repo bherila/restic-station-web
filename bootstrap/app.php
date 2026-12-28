@@ -25,6 +25,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
+        // The name of a folder can begin or end with a space.
+        $middleware->trimStrings(except: ['folders.*', 'sets.*.settings.folders.*']);
         $middleware->alias(['computer' => ComputerKey::class]);
         // Does nothing until BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED is on.
         $middleware->web(append: [RequireActiveProviderSession::class]);

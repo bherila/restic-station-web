@@ -72,7 +72,7 @@ final class SignInTest extends TestCase
 
         $this->assertGreaterThan(5, $changing->count());
         foreach ($changing as $route) {
-            $address = str_replace('{id}', preg_match('~/(people|invitations)/~', $route->uri()) ? '1' : '6f9619ff-8b86-d011-b42d-00c04fc964ff', $route->uri());
+            $address = str_replace(['{change}', '{id}', '{set}'], ['1', ...array_fill(0, 2, preg_match('~/(people|invitations|settings-changes)/~', $route->uri()) ? '1' : '6f9619ff-8b86-d011-b42d-00c04fc964ff')], $route->uri());
             $this->assertStringStartsWith('api/', $address);
             if ($address !== 'api/v1/sign-out') {
                 $this->json($route->methods()[0], '/'.$address)->assertUnauthorized();

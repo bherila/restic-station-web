@@ -18,8 +18,36 @@ info:
        there it confirms (`POST /connection/confirm`). Only then can it check in, so nobody can
        collect a computer's data by guessing codes.
 
-    **What is never sent:** file and folder names, repository addresses, passwords, and log or error
-    text. A failure is only a category. The console keeps the fields listed here and drops any other.
+    **What is never sent:** file names, repository addresses, passwords, and log or error text. The
+    names of the folders that are backed up are sent only while the computer takes changes from here. A
+    failure is only a category. The console keeps the fields listed here and drops any other.
+
+    **Changing settings.** Someone at the computer can allow the console to ask for changes. The console
+    never changes anything itself:
+
+    1. The computer says `remoteChanges: true` in its check-ins, and sends the `settings` of each set.
+    2. Before a check-in it fetches what people asked for (`GET /settings-changes`).
+    3. It checks each change by the rules of a change made there. A change whose `basedOn` isn't the
+       `version` it has now is refused, because someone changed the settings on the computer meanwhile.
+    4. It says what it did (`POST /settings-changes/{id}/answer`), and its next check-in has the new settings.
+
+    A computer has to keep to these rules:
+
+    - It refuses everything that isn't a name, folders, a schedule or how many backups to keep.
+    - It never acts twice on the same `id`. The console offers a change until it gets an answer, and an
+      answer can get lost. So the computer writes the `id` down before it applies a change, and what became
+      of it. An `id` counts only for one connection: another console begins at 1 again. When a change is
+      offered again, the computer only repeats the answer. That comes before the comparison of
+      `basedOn`, which no longer fits once the change is applied, and fits again if someone there undid it.
+    - If it stopped after it wrote the `id` down, and doesn't know what became of the change, it answers
+      `applied` if the settings are what was asked for. Otherwise it refuses with `other` and doesn't try again.
+    - It waits for a yes there before it uses other folders, keeps fewer backups of any kind, backs up more
+      often while older backups are deleted, or changes the schedule again within a day of the last change
+      from here while older backups are deleted. Each of these could delete backups, or delete them sooner.
+      The pages of the console tell people that this is so.
+    - After a yes it fetches the changes again, right before it applies one. It only applies what is still
+      there and is what the person saw: others may have taken it back, or may no longer be allowed to ask.
+      One that is gone needs no answer. It can come back, if its asker only had no access for a while.
 
     **Changes to version 1** only add optional fields and new words. Both sides must accept words they
     don't know in `kind`, `status`, `trigger`, `platform` and `problem`.
@@ -153,6 +181,77 @@ paths:
           $ref: '#/components/responses/NotConnected'
         '413':
           description: Larger than 1 MB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /settings-changes:
+    get:
+      operationId: listSettingsChanges
+      summary: What people want changed about this computer's backup sets
+      description: |
+        At most one for each set, the last one that someone asked for. One that isn't here any more was
+        taken back or has to wait, also when the computer already waits for a yes to it.
+      responses:
+        '200':
+          description: Those that the computer hasn't applied or refused
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SettingsChange'
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /settings-changes/{id}/answer:
+    post:
+      operationId: answerSettingsChange
+      summary: Say what became of a change
+      description: Saying it again is fine.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer:
+                  type: string
+                  enum: [waiting, applied, refused]
+                  description: '`waiting` while someone at the computer has to say yes'
+                reason:
+                  type: string
+                  nullable: true
+                  pattern: '^[a-z][a-zA-Z_]{0,29}$'
+                  description: |
+                    Why it was refused: `changed_there` (the settings on the computer aren't those it was
+                    based on), `said_no`, `not_changeable` (it can only be changed on the computer),
+                    `not_valid`, `no_such_set` or `other`.
+      responses:
+        '204':
+          description: Noted
+        '401':
+          $ref: '#/components/responses/NotConnected'
+        '404':
+          description: No change with this number was asked of this computer, or it was long ago
           content:
             application/json:
               schema:
@@ -297,6 +396,12 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/Run'
+        remoteChanges:
+          type: boolean
+          description: |
+            Whether someone at the computer allowed changes from the console. When it is false or missing,
+            the console asks for none, gives up those it still had, and forgets the names of the folders. So a
+            computer that can't read its configuration (`sets: null`) still says true while changes are allowed.
         partialConfiguration:
           type: boolean
           description: |
@@ -320,22 +425,9 @@ components:
         name:
           $ref: '#/components/schemas/Name'
         schedule:
-          type: object
-          required: [kind]
-          properties:
-            kind:
-              $ref: '#/components/schemas/Word'
-            minutes:
-              $ref: '#/components/schemas/Count'
-            minute:
-              $ref: '#/components/schemas/Count'
-            hour:
-              $ref: '#/components/schemas/Count'
-            weekday:
-              $ref: '#/components/schemas/Count'
-          description: |
-            `everyMinutes` with `minutes`, `hourly` with `minute`, `daily` with `hour` and `minute`,
-            or `weekly` with `weekday` (1 is Sunday) as well. In the computer's own time zone.
+          $ref: '#/components/schemas/Schedule'
+        settings:
+          $ref: '#/components/schemas/Settings'
         needsAttention:
           type: boolean
         running:
@@ -366,6 +458,102 @@ components:
                 type: boolean
                 nullable: true
                 description: Null when it isn't known
+    Schedule:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/Word'
+        minutes:
+          $ref: '#/components/schemas/Count'
+        minute:
+          $ref: '#/components/schemas/Count'
+        hour:
+          $ref: '#/components/schemas/Count'
+        weekday:
+          $ref: '#/components/schemas/Count'
+      description: |
+        `everyMinutes` with `minutes`, `hourly` with `minute`, `daily` with `hour` and `minute`,
+        or `weekly` with `weekday` (1 is Sunday) as well. In the computer's own time zone.
+    Keep:
+      type: object
+      description: How many backups of each kind to keep. When all are null, every backup is kept.
+      required: [last, hourly, daily, weekly, monthly, yearly]
+      properties:
+        last:
+          type: integer
+          nullable: true
+        hourly:
+          type: integer
+          nullable: true
+        daily:
+          type: integer
+          nullable: true
+        weekly:
+          type: integer
+          nullable: true
+        monthly:
+          type: integer
+          nullable: true
+        yearly:
+          type: integer
+          nullable: true
+    Settings:
+      type: object
+      description: |
+        Only while `remoteChanges` is true, and left out for a set whose settings are too long to send.
+      required: [version, folders, keep, changeable]
+      properties:
+        version:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: |
+            Changes whenever something changes that can be changed from the console. The computer makes it,
+            and the console only sends it back.
+        folders:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 1000
+        keep:
+          $ref: '#/components/schemas/Keep'
+        changeable:
+          type: array
+          maxItems: 20
+          description: '`name`, `folders`, `schedule` and `keep`, as far as the console may ask to change them'
+          items:
+            $ref: '#/components/schemas/Word'
+    SettingsChange:
+      type: object
+      description: What isn't there stays as it is.
+      required: [id, setId, basedOn, askedAt, askedBy]
+      properties:
+        id:
+          type: integer
+        setId:
+          type: string
+          format: uuid
+        basedOn:
+          type: string
+          description: The `version` of the settings that this changes
+        askedAt:
+          type: string
+          format: date-time
+        askedBy:
+          type: string
+          description: A name, to show at the computer. Someone chose it, so don't trust what it says.
+        name:
+          type: string
+        folders:
+          type: array
+          items:
+            type: string
+        schedule:
+          $ref: '#/components/schemas/Schedule'
+        keep:
+          $ref: '#/components/schemas/Keep'
     Run:
       type: object
       description: Only runs that have ended

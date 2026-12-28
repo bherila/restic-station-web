@@ -80,6 +80,46 @@ export interface paths {
         patch: operations["updateComputer"];
         trace?: never;
     };
+    "/computers/{id}/sets/{set}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ask a computer to change one of its backup sets
+         * @description For everyone who may see the computer. It fetches this at its next contact, and applies or refuses it.
+         *     Whatever could delete backups needs a yes at the computer. This replaces what it hasn't answered yet.
+         *     A name can't have control characters or invisible ones, and a folder is a whole path that begins with
+         *     a slash. The same folders in another order are no change.
+         */
+        put: operations["askForSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computers/{id}/sets/{set}/change/{change}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take back a change that the computer hasn't applied or refused yet */
+        delete: operations["takeBackSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/computers/{id}/history": {
         parameters: {
             query?: never;
@@ -479,22 +519,27 @@ export interface components {
         };
         ComputerDetails: {
             computer: components["schemas"]["Computer"];
+            /** @description Whether someone at the computer allowed changes from here. Null when it never said, because its version is too old for that. */
+            remoteChanges: boolean | null;
             /** @description More about the computer's sets, in the same order */
             sets: {
-                /** @description As described in computer-api.yaml, in the computer's own time zone */
-                schedule: {
-                    kind: string;
-                    minutes: number | null;
-                    minute: number | null;
-                    hour: number | null;
-                    weekday: number | null;
-                };
+                schedule: components["schemas"]["Schedule"];
                 /**
                  * Format: date-time
                  * @description When the computer said that the next backup is due. Null when it didn't.
                  */
                 nextDue: string | null;
                 days: components["schemas"]["Days"];
+                /** @description What can be changed from here. Null while the computer takes no changes, and when it didn't say. */
+                settings: {
+                    /** @description Send it back as `basedOn` */
+                    version: string;
+                    folders: string[];
+                    keep: components["schemas"]["Keep"];
+                    /** @description The rest can only be changed on the computer */
+                    changeable: ("name" | "folders" | "schedule" | "keep")[];
+                } | null;
+                change: components["schemas"]["SettingsChange"];
                 destinations: {
                     /** Format: uuid */
                     id: string;
@@ -510,6 +555,47 @@ export interface components {
                 }[];
             }[];
         };
+        /** @description As described in computer-api.yaml, in the computer's own time zone */
+        Schedule: {
+            kind: string;
+            minutes: number | null;
+            minute: number | null;
+            hour: number | null;
+            weekday: number | null;
+        };
+        /** @description How many backups of each kind to keep. When all are null, every backup is kept. */
+        Keep: {
+            last: number | null;
+            hourly: number | null;
+            daily: number | null;
+            weekly: number | null;
+            monthly: number | null;
+            yearly: number | null;
+        };
+        /** @description The last change that someone asked for, and what became of it. What would stay as it is, is null. */
+        SettingsChange: {
+            id: number;
+            /**
+             * @description `open` until the computer answers, and `waiting` while someone at the computer has to say yes
+             * @enum {string}
+             */
+            status: "open" | "waiting" | "applied" | "refused";
+            /** @description Why it was refused, as described in computer-api.yaml, or `turned_off` when the computer stopped taking changes */
+            reason: string | null;
+            /** Format: date-time */
+            askedAt: string;
+            askedBy: {
+                /** @description Empty when the account was deleted */
+                name: string;
+                you: boolean;
+            };
+            /** Format: date-time */
+            answeredAt: string | null;
+            name: string | null;
+            folders: string[] | null;
+            schedule: components["schemas"]["Schedule"] | null;
+            keep: components["schemas"]["Keep"] | null;
+        } | null;
         /** @description The last one that arrived, or null when there is none */
         LastRun: {
             /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
@@ -571,7 +657,7 @@ export interface components {
         };
         Change: {
             id: number;
-            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, or something newer */
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, `settings_withdrawn`, or something newer */
             what: string;
             /** Format: date-time */
             madeAt: string;
@@ -683,6 +769,7 @@ export interface components {
     parameters: {
         PersonId: number;
         Id: string;
+        SetId: string;
     };
     requestBodies: {
         Code: {
@@ -861,6 +948,92 @@ export interface operations {
             401: components["responses"]["SignedOut"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    askForSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                set: components["parameters"]["SetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    basedOn: string;
+                    name?: string;
+                    folders?: string[];
+                    schedule?: {
+                        /** @enum {string} */
+                        kind: "everyMinutes" | "hourly" | "daily" | "weekly";
+                        minutes?: number;
+                        minute?: number;
+                        hour?: number;
+                        weekday?: number;
+                    };
+                    keep?: components["schemas"]["Keep"];
+                };
+            };
+        };
+        responses: {
+            /** @description The computer gets it at its next contact */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The computer takes no changes, not this one, or its settings have changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    takeBackSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                set: components["parameters"]["SetId"];
+                /** @description Its `id`, so that nobody takes back a later one that they haven't seen */
+                change: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It won't be applied, unless the computer is just doing that */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The computer has answered already, or someone asked for something else meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     removeComputer: {

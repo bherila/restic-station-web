@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Computers\Settings;
 use Database\Factories\ComputerFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
@@ -33,6 +34,7 @@ class Computer extends Model
             'needs_attention' => 'boolean',
             'silent_after_days' => 'integer',
             'partial_configuration' => 'boolean',
+            'remote_changes' => 'boolean',
             'more_runs' => 'boolean',
             'sets' => 'array',
             'work' => 'array',
@@ -99,9 +101,22 @@ class Computer extends Model
         return $this->user_id === $viewer->id ? null : ['id' => $this->user_id, 'name' => $this->user->name];
     }
 
+    /** What a computer with this id is now, for a change of it. Its owner is locked first, as everywhere: a line of the log refers to them. */
+    public static function locked(self $computer): ?self
+    {
+        User::withTrashed()->whereKey($computer->user_id)->lockForUpdate()->first();
+
+        return self::whereKey($computer->id)->lockForUpdate()->first();
+    }
+
     /** @return bool whether it was still connected */
     public function disconnect(): bool
     {
-        return $this->disconnected_at === null && $this->update(['key_hash' => null, 'disconnected_at' => now()]);
+        if ($this->disconnected_at !== null) {
+            return false;
+        }
+        Settings::turnedOff($this);
+
+        return $this->update(['key_hash' => null, 'disconnected_at' => now()]);
     }
 }

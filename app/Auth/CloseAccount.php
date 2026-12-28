@@ -2,6 +2,7 @@
 
 namespace App\Auth;
 
+use App\Computers\Settings;
 use App\Models\Change;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
@@ -46,6 +47,7 @@ final class CloseAccount implements IdentityTombstoneHandler
             $person->forceFill(['name' => '', 'is_manager' => false, 'email' => "deleted-$person->id", 'email_verified_at' => null, 'remember_token' => null,
                 'alert_email_failing_since' => null, 'alert_email_tried_at' => null])->save();
             $person->delete();
+            Settings::roleEnded($person);
             // One line for all that ended with it.
             Change::note(Change::CLOSED, null, $person);
         }, attempts: 3);
