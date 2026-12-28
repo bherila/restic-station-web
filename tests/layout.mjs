@@ -109,6 +109,7 @@ try {
                 + `<body class="bg-page text-ui-fg"><div id="app"></div><script type="module" src="/${script}"></script>` });
             if (path === '/theme.js') return route.fulfill({ contentType: 'text/javascript', body: themeScript });
             if (path === '/api/v1/alerts') return route.fulfill({ json: { data: alerts } });
+            if (path === '/api/v1/people/2/role') return route.fulfill({ status: 409, json: {} });
             if (path === '/api/v1/people') return route.fulfill({ json: { data: people } });
             if (path === '/api/v1/changes') return route.fulfill({ json: { next: 1, data: [{
                 id: 2, what: 'looked_after', madeAt: new Date(), madeBy: { id: 1, name, you: false }, person: { id: 2, name, you: false }, carer: { id: 1, name, you: false }, computer: null,
@@ -183,7 +184,11 @@ try {
 
         await page.goto('https://console.example.test/people');
         await page.getByRole('button', { name: `Change what ${name} can see` }).nth(1).click();
-        await page.getByRole('button', { name: 'Save' }).waitFor();
+        await page.getByRole('button', { name: 'Save' }).press('Enter');
+        await page.getByText('Someone else changed this meanwhile').waitFor();
+        // The page has asked again by now, and the keyboard is still next to the reason.
+        await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save');
         await page.getByRole('button', { name: 'Stop sharing' }).click();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);

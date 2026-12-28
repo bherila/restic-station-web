@@ -23,17 +23,19 @@ export function People() {
     const [made, setMade] = useState(0);
     const heading = useRef<HTMLHeadingElement>(null);
     const justChanged = useRef(false);
-    const changed = useCallback(() => { justChanged.current = true; setMade((count) => count + 1); reload(); }, [reload]);
+    const changed = useCallback((done = true) => { justChanged.current = done; setMade((count) => count + 1); reload(); }, [reload]);
 
-    // A change can take away what the keyboard was on.
+    // A change can take away what the keyboard was on. One that was refused leaves it where it is.
     useEffect(() => {
-        if (data && justChanged.current) {
+        if (problem) {
+            justChanged.current = false;
+        } else if (data && justChanged.current) {
             justChanged.current = false;
             if (document.activeElement === document.body) {
                 heading.current?.focus();
             }
         }
-    }, [data]);
+    }, [data, problem]);
 
     return (
         <>
@@ -101,7 +103,7 @@ function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: Pe
     );
 }
 
-function Everyone({ people, changed }: { people: Someone[]; changed: () => void }) {
+function Everyone({ people, changed }: { people: Someone[]; changed: (done?: boolean) => void }) {
     const [editing, setEditing] = useState<number | null>(null);
     const [edited, setEdited] = useState<number | null>(null);
     const names = new Map(people.map(({ id, name }) => [id, name]));
@@ -158,11 +160,13 @@ const refused = {
     422: 'That isn’t possible. There has to be at least one manager, and everyone they look after still has to be here.',
 };
 
-function Edit({ person, people, close, changed }: { person: Someone; people: Someone[]; close: () => void; changed: () => void }) {
+function Edit({ person, people, close, changed }: { person: Someone; people: Someone[]; close: () => void; changed: (done?: boolean) => void }) {
     // What it was when this opened. The server refuses the change if someone else was faster.
     const [before] = useState<Role>({ manager: person.manager, looksAfter: person.looksAfter });
     const [now, setNow] = useState<Role>(before);
+    // Nothing is disabled meanwhile, because the browser would take the keyboard away from it.
     const [busy, setBusy] = useState(false);
+    const choose = (role: Role) => { if (!busy) { setNow(role); } };
     const [problem, setProblem] = useState('');
     const others = people.filter(({ id }) => id !== person.id);
     const onlyManager = before.manager && !others.some(({ manager }) => manager);
@@ -172,6 +176,9 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
 
     async function save(event: FormEvent) {
         event.preventDefault();
+        if (busy) {
+            return;
+        }
         setBusy(true);
         setProblem('');
         try {
@@ -183,17 +190,17 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
             setBusy(false);
             // Not when it can't be done at all: the form would go, and the reason with it.
             if (error instanceof ApiError && [409, 422].includes(error.status)) {
-                changed();
+                changed(false);
             }
         }
     }
 
     return (
         <form className="mt-4" aria-label={`What ${person.name} can see`} onSubmit={(event) => void save(event)}>
-            <fieldset disabled={busy}>
+            <div aria-busy={busy}>
                 <label className="flex min-h-11 items-center gap-3">
                     <input type="checkbox" autoFocus className="size-5 shrink-0 accent-ui-tint-fg" checked={now.manager} aria-disabled={onlyManager && now.manager}
-                        onChange={(event) => { if (event.target.checked || !onlyManager) { setNow({ ...now, manager: event.target.checked }); } }} />
+                        onChange={(event) => { if (event.target.checked || !onlyManager) { choose({ ...now, manager: event.target.checked }); } }} />
                     <span>Manager: sees everyone and decides who can see what{onlyManager && '. There has to be at least one, so choose another first'}</span>
                 </label>
                 {!now.manager && others.length > 0 && (
@@ -202,7 +209,7 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
                         {others.map(({ id, name, email }) => (
                             <label key={id} className="flex min-h-11 items-center gap-3">
                                 <input type="checkbox" className="size-5 shrink-0 accent-ui-tint-fg" checked={now.looksAfter.includes(id)}
-                                    onChange={(event) => setNow({ ...now, looksAfter: event.target.checked ? [...now.looksAfter, id] : now.looksAfter.filter((other) => other !== id) })} />
+                                    onChange={(event) => choose({ ...now, looksAfter: event.target.checked ? [...now.looksAfter, id] : now.looksAfter.filter((other) => other !== id) })} />
                                 <span className="min-w-0 wrap-anywhere">{name} <span className="text-sm text-ui-fg-muted">{email}</span></span>
                             </label>
                         ))}
@@ -210,10 +217,10 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
                 )}
                 <p className="mt-2 text-sm text-ui-fg-muted">They can see it under People, and it’s listed under Changes.</p>
                 <div className="mt-3 flex flex-wrap gap-3">
-                    <button type="submit" className={mainButton}>Save</button>
+                    <button type="submit" className={mainButton} aria-disabled={busy}>Save</button>
                     <button type="button" className={button} onClick={close}>Cancel</button>
                 </div>
-            </fieldset>
+            </div>
             {problem && <p role="alert" className="mt-3 text-ui-alert">{problem}</p>}
         </form>
     );
