@@ -22,7 +22,8 @@
 
 @layer base {
     :root {
-        color-scheme: light;
+        /* Also when the browser would darken it, because someone can choose light on a dark device. */
+        color-scheme: only light;
         --page: #fafaf9;
         --card: #ffffff;
         /* The edge of a field, which is all that shows where it is. */

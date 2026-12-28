@@ -64,8 +64,12 @@ test('follows a choice in another tab or on the sign-in pages', () => {
 });
 
 test('paper is always light', () => {
+    localStorage.setItem('theme', 'dark');
     load(true);
     window.dispatchEvent(new Event('beforeprint'));
+    expect(dark()).toBe(false);
+    // Chromium says that the device is light while it prints.
+    changed();
     expect(dark()).toBe(false);
 
     window.dispatchEvent(new Event('afterprint'));
@@ -76,7 +80,7 @@ test('no screen names a colour that stays the same in dark mode', () => {
     const files = ['resources/js', 'resources/views'].flatMap((folder) => readdirSync(folder, { recursive: true, encoding: 'utf8' })
         .filter((file) => /\.(tsx?|php)$/.test(file) && !/\.test\.tsx?$|schema\.d\.ts$/.test(file)).map((file) => `${folder}/${file}`));
     expect(files.length).toBeGreaterThan(20);
-    const fixed = /(?:^|[\s:'"`])(?:dark:\S+|(?:bg|text|border(?:-[xytrblse])?|outline|accent|fill|stroke|ring|divide|decoration|placeholder|caret|shadow|from|via|to)-(?:black|white|[a-z]+-\d{2,3}|\[#[^\]]*\]))/g;
+    const fixed = /(?:^|[\s:'"`])(?:dark:\S+|!?(?:bg|text|border(?:-[xytrblse])?|outline|accent|fill|stroke|(?:inset-)?ring(?:-offset)?|divide|decoration|placeholder|caret|(?:inset-)?shadow|from|via|to)-(?:black|white|[a-z]+-\d{2,3}|\[(?:color:|#|[a-z]+\]|(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\()[^\s'"`]*)|\[(?:[a-z-]*color|background|fill|stroke):|style=)/g;
 
     expect(files.flatMap((file) => (readFileSync(file, 'utf8').match(fixed) ?? []).map((match) => `${file}: ${match.trim()}`))).toEqual([]);
 });

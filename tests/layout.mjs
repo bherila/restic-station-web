@@ -12,7 +12,7 @@ const name = 'Text'.repeat(50);
 const alerts = { email: 'sam@example.com', emailProblem: 'not_set_up', choices: { backupFailed: true, silent: true, damaged: true, silentAfterDays: 3 } };
 const themeScript = readFileSync('public/theme.js', 'utf8');
 
-/** Every text on the page that is harder to read than 4.5:1, and every field whose edge is below 3:1. */
+/** Every text on the page, in a field too, that is harder to read than 4.5:1, and every field whose edge is below 3:1. */
 const tooFaint = () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
     const over = (colors) => {
@@ -34,6 +34,16 @@ const tooFaint = () => {
         for (let up = element; up; up = up.parentElement) colors.unshift(getComputedStyle(up).backgroundColor);
         return colors;
     };
+    // How much of its own colour an element shows. Close enough: what is behind it counts as solid.
+    const opacity = (element) => {
+        let product = 1;
+        for (let up = element; up; up = up.parentElement) product *= Number(getComputedStyle(up).opacity);
+        return product;
+    };
+    const seen = (color, back, element) => {
+        const [below, above] = [over(back), over([...back, color])];
+        return below.map((part, index) => part + (above[index] - part) * opacity(element));
+    };
     const faint = [];
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let read = 0;
@@ -42,13 +52,18 @@ const tooFaint = () => {
         if (!texts.currentNode.data.trim() || !element.checkVisibility() || element.closest('script, noscript')) continue;
         read++;
         const back = behind(element);
-        const contrast = ratio(over([...back, getComputedStyle(element).color]), over(back));
+        const contrast = ratio(seen(getComputedStyle(element).color, back, element), over(back));
         if (contrast < 4.5) faint.push([texts.currentNode.data.slice(0, 40), contrast.toFixed(2)]);
     }
     for (const field of document.querySelectorAll('input:not([type=checkbox]), select')) {
         const back = behind(field.parentElement);
         const contrast = ratio(over([...back, getComputedStyle(field).borderTopColor]), over(back));
         if (contrast < 3) faint.push([field.outerHTML.slice(0, 60), contrast.toFixed(2)]);
+        const inside = behind(field);
+        for (const part of [undefined, ...(field.placeholder ? ['::placeholder'] : [])]) {
+            const inner = ratio(seen(getComputedStyle(field, part).color, inside, field), over(inside));
+            if (inner < 4.5) faint.push([part ?? 'text', field.outerHTML.slice(0, 60), inner.toFixed(2)]);
+        }
     }
     return { read, faint, page: over([getComputedStyle(document.body).backgroundColor]) };
 };
@@ -135,6 +150,27 @@ try {
             return before && !printing && dark();
         }));
         await page.close();
+    }
+
+    // A real print on a dark device, whose theme Playwright doesn't set: Chromium then reports a light one halfway.
+    const onDark = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--blink-settings=preferredColorScheme=0'] });
+    try {
+        const page = await (await onDark.newContext({ colorScheme: null })).newPage();
+        await page.route('**/*', (route) => route.fulfill(route.request().url().endsWith('.js')
+            ? { contentType: 'text/javascript', body: themeScript } : { contentType: 'text/html', body: '<!doctype html><script src="/theme.js"></script>' }));
+        await page.goto('https://console.example.test/');
+        await page.evaluate(() => {
+            localStorage.setItem('theme', 'dark');
+            window.printed = [];
+            const note = () => window.printed.push(document.documentElement.className);
+            addEventListener('beforeprint', note);
+            matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ({ matches }) => matches || note());
+        });
+        await page.pdf();
+        assert.deepEqual(await page.evaluate(() => window.printed), ['', '']);
+        await page.waitForFunction(() => document.documentElement.className === 'dark');
+    } finally {
+        await onDark.close();
     }
 } finally {
     await browser.close();
