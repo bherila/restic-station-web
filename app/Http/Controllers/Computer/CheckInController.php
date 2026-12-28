@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Computer;
 
 use App\Computers\Overdue;
+use App\Computers\Reconnected;
 use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
 use App\Models\Computer;
@@ -110,8 +111,10 @@ final class CheckInController
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
             $names = $computer->names();
+            $runs = array_map(fn (array $run): array => $this->row($computer, $names, $run), $report['runs']);
+            Reconnected::goOn($computer, $runs);
             Run::upsert(
-                array_map(fn (array $run): array => $this->row($computer, $names, $run), $report['runs']),
+                $runs,
                 ['computer_id', 'run_id'],
                 // Not where it is listed, nor the names it had.
                 ['group_id', 'kind', 'set_id', 'destination_id', 'status', 'trigger', 'started_at', 'ended_at', 'files_new',
@@ -119,7 +122,7 @@ final class CheckInController
             );
             $computer->work = Overdue::observe($computer, $continuous);
             $computer->save();
-        });
+        }, attempts: 3);
 
         return response()->noContent();
     }
