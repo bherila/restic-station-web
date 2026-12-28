@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Computer;
 
 use App\Computers\Overdue;
 use App\Computers\Reconnected;
+use App\Computers\Settings;
 use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\Run;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +27,7 @@ final class CheckInController
     /** Checking many thousands of entries would keep the server busy. */
     private const int MOST_BYTES = 1_000_000;
 
-    private const string WORD = 'regex:/^[a-z][a-zA-Z_]{0,29}$/D';
+    public const string WORD = 'regex:/^[a-z][a-zA-Z_]{0,29}$/D';
 
     private const string RUN_ID = 'regex:/^[A-Za-z0-9_-]{1,100}$/D';
 
@@ -33,7 +36,7 @@ final class CheckInController
         abort_if(strlen($request->getContent()) > self::MOST_BYTES, 413, 'This check-in is too large.');
         // Counted before the rules for each entry run, which take long for thousands of them.
         $request->validate(['sets' => ['nullable', 'array', 'list', 'max:200'], 'runs' => ['array', 'list', 'max:200']]);
-        $request->validate(['sets.*.destinations' => ['array', 'list', 'max:50']]);
+        $request->validate(['sets.*.destinations' => ['array', 'list', 'max:50'], 'sets.*.settings.folders' => ['array', 'list', 'max:100']]);
 
         $word = ['required', 'string', self::WORD];
         $time = ['date_format:Y-m-d\TH:i:s\Z'];
@@ -60,12 +63,19 @@ final class CheckInController
             'sets.*.running' => ['required', 'boolean:strict'],
             'sets.*.firstBackupOverdue' => ['boolean:strict'],
             'sets.*.nextDue' => ['nullable', ...$time],
+            'sets.*.settings' => ['array', 'required_array_keys:version,folders,keep,changeable'],
+            'sets.*.settings.version' => ['string', 'regex:/^[a-f0-9]{64}$/D'],
+            'sets.*.settings.folders' => ['array', self::folders(...)],
+            'sets.*.settings.keep' => ['array', 'required_array_keys:'.implode(',', Settings::KEEP)],
+            ...array_fill_keys(array_map(fn (string $what): string => "sets.*.settings.keep.$what", Settings::KEEP), $count),
+            'sets.*.settings.changeable' => ['array', 'list', 'max:20', self::words(...)],
             'sets.*.destinations' => ['present', 'array'],
             'sets.*.destinations.*.id' => ['required', 'uuid'],
             'sets.*.destinations.*.label' => $text,
             'sets.*.destinations.*.primary' => ['required', 'boolean:strict'],
             'sets.*.destinations.*.reachable' => ['nullable', 'boolean:strict'],
 
+            'remoteChanges' => ['boolean:strict'],
             'partialConfiguration' => ['boolean:strict'],
             'moreRuns' => ['boolean:strict'],
             'runs' => ['present', 'array'],
@@ -90,7 +100,7 @@ final class CheckInController
         DB::transaction(function () use ($request, $report, $wait, $sets): void {
             // Locked first, so that two check-ins wait for each other, and nothing is stored for a
             // computer that was disconnected since this request began.
-            $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
+            $computer = Computer::locked($request->attributes->get('computer'));
             abort_if($computer?->key_hash === null, ComputerKey::notConnected());
 
             $continuous = $computer->last_seen_at !== null && $computer->next_contact_by?->gte(now()->startOfSecond());
@@ -107,9 +117,13 @@ final class CheckInController
                     count($sets) === 200 || array_any($sets, fn (array $set): bool => in_array(count($set['destinations']), [10, 50], true))
                 )),
                 'more_runs' => $report['moreRuns'] ?? false,
+                'remote_changes' => $report['remoteChanges'] ?? null,
                 // Unknown now: the names stay, and nothing claims to be running.
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
+            if (! $computer->remote_changes && Settings::turnedOff($computer)) {
+                Change::note(Change::SETTINGS_REFUSED, null, $computer->user, computer: $computer->name);
+            }
             $names = $computer->names();
             $runs = array_map(fn (array $run): array => $this->row($computer, $names, $run), $report['runs']);
             Reconnected::goOn($computer, $runs);
@@ -125,6 +139,20 @@ final class CheckInController
         }, attempts: 3);
 
         return response()->noContent();
+    }
+
+    private static function folders(string $name, mixed $value, Closure $fail): void
+    {
+        if (! is_array($value) || ! array_all($value, fn (mixed $folder): bool => is_string($folder) && $folder !== '' && mb_strlen($folder) <= 1000)) {
+            $fail('Folders have to be text of at most 1000 characters.');
+        }
+    }
+
+    private static function words(string $name, mixed $value, Closure $fail): void
+    {
+        if (! is_array($value) || ! array_all($value, fn (mixed $word): bool => is_string($word) && preg_match('/^[a-z][a-zA-Z_]{0,29}$/D', $word) === 1)) {
+            $fail('These have to be words.');
+        }
     }
 
     /**

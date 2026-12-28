@@ -4,6 +4,7 @@ namespace App\People;
 
 use App\Models\Computer;
 use App\Models\User;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -26,9 +27,36 @@ final class Reach
         return Computer::whereIn('user_id', self::people($viewer)->select('id'));
     }
 
+    /** @return Builder<Computer> what deleted accounts left behind. Only for managers, who can only remove it. */
+    public static function leftBehind(): Builder
+    {
+        return Computer::whereIn('user_id', User::onlyTrashed()->select('id'));
+    }
+
+    /** The history of a computer goes for good, so it has to be disconnected first. */
+    public static function mayRemove(User $viewer, Computer $computer): bool
+    {
+        return $viewer->is_manager && $computer->disconnected_at !== null;
+    }
+
     /** Looking after someone is not enough to stop their computers from reporting. */
     public static function mayDisconnect(User $viewer, Computer $computer): bool
     {
         return $viewer->is_manager || $computer->user_id === $viewer->id;
+    }
+
+    /**
+     * Does something with what is known about both now, because someone's role may just have ended. People
+     * are locked before computers, as in CloseAccount.
+     *
+     * @param  Closure(User, Computer): void  $do
+     */
+    public static function locked(User $viewer, Computer $computer, Closure $do): void
+    {
+        DB::transaction(function () use ($viewer, $computer, $do): void {
+            $viewer = User::whereKey([$viewer->id, $computer->user_id])->orderBy('id')->lockForUpdate()->get()->find($viewer->id);
+            abort_if($viewer === null, 403);
+            $do($viewer, Computer::lockForUpdate()->findOrFail($computer->id));
+        }, attempts: 3);
     }
 }

@@ -12,16 +12,19 @@ use BWH\AuthManager\Services\IdentityTombstonePurger;
 use Closure;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\Client\Request as OutgoingRequest;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
 use Illuminate\Testing\TestResponse;
@@ -50,11 +53,19 @@ final class EmbeddedSignInTest extends TestCase
             'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => $this->directory.'/keys',
             'SESSION_DRIVER' => 'database',
             'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => $this->directory.'/high-water.json',
+            'AUTH_MANAGER_APPLICATION_INVITATION_NONCE_CONNECTION' => 'used-requests',
         ]);
 
         parent::setUp();
 
         $this->app->useEnvironmentPath($this->directory);
+        // auth-manager remembers used requests only in a database that lasts, which one in memory doesn't.
+        touch($this->directory.'/used-requests.sqlite');
+        config(['database.connections.used-requests' => ['driver' => 'sqlite', 'database' => $this->directory.'/used-requests.sqlite', 'prefix' => '']]);
+        Schema::connection('used-requests')->create('bherila_auth_delegated_nonces', function (Blueprint $table): void {
+            $table->string('key', 64)->primary();
+            $table->unsignedBigInteger('expires_at');
+        });
         config(['bherila-auth.oauth_client.client_id' => null, 'bherila-auth.oauth_client.client_secret' => null]);
     }
 
@@ -77,7 +88,8 @@ final class EmbeddedSignInTest extends TestCase
     {
         parent::tearDown();
         Passport::$keyPath = null;
-        $this->environment(['AUTH_MANAGER_EMBEDDED' => 'false', 'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => null, 'SESSION_DRIVER' => 'array', 'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => null]);
+        $this->environment(['AUTH_MANAGER_EMBEDDED' => 'false', 'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => null, 'SESSION_DRIVER' => 'array', 'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => null,
+            'AUTH_MANAGER_APPLICATION_INVITATION_NONCE_CONNECTION' => null]);
         (new Filesystem)->deleteDirectory($this->directory);
     }
 
@@ -103,14 +115,37 @@ final class EmbeddedSignInTest extends TestCase
         $this->browse('/api/v1/me')->assertOk();
     }
 
+    public function test_a_manager_invites_someone_through_auth_manager(): void
+    {
+        $this->install()->assertSuccessful();
+        $this->signInAsFirstManager();
+        User::sole()->forceFill(['is_manager' => true])->save();
+
+        // It invites nobody while emails only go to a log or stay in memory, so this one has another name.
+        $this->browse('/api/v1/invitations', ['email' => 'kim@example.com'])->assertServiceUnavailable();
+        $post = new ArrayTransport;
+        Mail::extend('post', fn () => $post);
+        config(['mail.mailers.post' => ['transport' => 'post'], 'mail.default' => 'post']);
+
+        $answer = $this->browse('/api/v1/invitations', ['email' => 'kim@example.com']);
+        $this->assertSame(200, $answer->status(), (string) $answer->getContent());
+        $this->assertTrue($answer->json('data.emailSent'));
+        $this->assertStringStartsWith(self::ORIGIN.'/auth/', $answer->json('data.link'));
+        $this->assertSame('kim@example.com', $post->messages()->sole()->getEnvelope()->getRecipients()[0]->getAddress());
+
+        // The same keys again, or auth-manager wouldn't know the console after another run.
+        $keys = file_get_contents($this->directory.'/keys/invitations-private.pem');
+        unlink($this->directory.'/keys/invitations-public.pem');
+        $this->artisan('sign-in:install')->assertSuccessful();
+        $this->assertSame($keys, file_get_contents($this->directory.'/keys/invitations-private.pem'));
+        $this->assertSame(0600, fileperms($this->directory.'/keys/invitations-private.pem') & 0777);
+        $this->browse('/api/v1/invitations', ['email' => 'lee@example.com'])->assertOk();
+    }
+
     public function test_deleting_a_person_at_auth_manager_ends_their_access_here(): void
     {
         $this->install()->assertSuccessful();
-        $this->answerOwnRequests();
-        $this->browse((string) $this->browse('/oauth/redirect')->headers->get('Location'));
-        $attempt = $this->browse('/auth/login/email-code', ['email' => 'alex@example.com'])->json('attempt_token');
-        $back = $this->browse('/auth/api/auth/two-factor/verify', ['attempt_token' => $attempt, 'code' => $this->emailedCode()])->json('redirect');
-        $this->browse((string) $this->browse($back)->headers->get('Location'))->assertRedirect('/');
+        $this->signInAsFirstManager();
         $this->browse('/api/v1/me')->assertOk();
         $computer = Computer::factory()->for(User::sole())->create();
 
@@ -133,6 +168,11 @@ final class EmbeddedSignInTest extends TestCase
 
         $this->useSavedSettings();
         $this->artisan('sign-in:install')->assertSuccessful();
+
+        // Signing in goes on where the keys for inviting can't be written.
+        unlink($this->directory.'/keys/invitations-private.pem');
+        symlink('/nowhere/key.pem', $this->directory.'/keys/invitations-private.pem');
+        $this->artisan('sign-in:install')->expectsOutputToContain('keys for inviting people could not be written')->assertSuccessful();
 
         $this->assertSame($before, file_get_contents($this->directory.'/.env'));
         $this->assertSame($key, file_get_contents($this->directory.'/keys/oauth-private.key'));
@@ -272,6 +312,15 @@ final class EmbeddedSignInTest extends TestCase
         return $this->artisan('sign-in:install', self::MANAGER);
     }
 
+    private function signInAsFirstManager(): void
+    {
+        $this->answerOwnRequests();
+        $this->browse((string) $this->browse('/oauth/redirect')->headers->get('Location'));
+        $attempt = $this->browse('/auth/login/email-code', ['email' => 'alex@example.com'])->json('attempt_token');
+        $back = $this->browse('/auth/api/auth/two-factor/verify', ['attempt_token' => $attempt, 'code' => $this->emailedCode()])->json('redirect');
+        $this->browse((string) $this->browse($back)->headers->get('Location'))->assertRedirect('/');
+    }
+
     /** @return array<string, string|null> */
     private function savedSettings(): array
     {
@@ -330,8 +379,10 @@ final class EmbeddedSignInTest extends TestCase
             $outer = $this->app['request'];
             $request = Request::create($outgoing->url(), $outgoing->method(), $outgoing->isForm() ? $outgoing->data() : [], server: [
                 'HTTP_AUTHORIZATION' => $outgoing->header('Authorization')[0] ?? '',
+                'HTTP_ACTOR_ASSERTION' => $outgoing->header('Actor-Assertion')[0] ?? '',
                 'HTTP_ACCEPT' => 'application/json',
-            ]);
+                'CONTENT_TYPE' => $outgoing->header('Content-Type')[0] ?? '',
+            ], content: $outgoing->body());
             $answer = $this->app->make(Kernel::class)->handle($request);
             $this->app->instance('request', $outer);
             Facade::clearResolvedInstance('request');

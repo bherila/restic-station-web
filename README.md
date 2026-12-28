@@ -70,8 +70,9 @@ keys and passwords, a separate address will be the safer choice.
    sign-in code instead**. You can add a passkey or a password afterwards, at `/auth/settings`.
 5. If you should also see everyone's computers in the console, [become its first manager](#people).
 
-To add someone, open `/auth`, then **People** and **Add a person**, and tick this app under **Initial
-application grants**.
+To add someone, [become the console's first manager](#people) and invite them under **People**. If you installed
+sign-in before the console could invite people, run the setup command once more. You can also open `/auth`, then
+**People** and **Add a person**, and tick this app under **Initial application grants**.
 
 On a server, also:
 
@@ -108,6 +109,25 @@ settings. The path `/auth` is fixed here.
 
 auth-manager must have verified the person's email address. Without that, sign-in is refused.
 
+Managers can also [invite people](#people) from the console, once auth-manager knows a key of it:
+
+1. On the console's server, make a pair of keys for this alone. Only the web server's user may read the private one:
+
+   ```sh
+   (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out invitations-private.pem)
+   openssl pkey -in invitations-private.pem -pubout -out invitations-public.pem
+   ```
+
+2. Copy the public one to auth-manager's server. There, set
+   `AUTH_MANAGER_APPLICATION_INVITATIONS=restic-station` and
+   `AUTH_MANAGER_APPLICATION_INVITATION_KEYS=restic-station|console|/path/to/invitations-public.pem`, with the key
+   that you registered this app under in place of `restic-station`. Then run
+   `php artisan auth-manager:application-invitations restic-station --allow-client-credentials`.
+3. Here, set `BHERILA_AUTH_INVITATION_KEY_ID=console` and `BHERILA_AUTH_INVITATION_PRIVATE_KEY_PATH`.
+
+auth-manager has to be able to send email, and decides who may invite.
+[Its guide](https://github.com/bherila/auth-manager/blob/main/docs/application-invitations.md) says how.
+
 ### Both ways
 
 When sign-in works, set `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true`. Someone who loses access at
@@ -119,8 +139,8 @@ auth-manager can't be reached, emails still go out.
 asks auth-manager for deleted accounts (see [Alerts](#alerts) for how to run it). The person is signed out,
 their computers are disconnected and no emails go out. Backups on those computers go on, but nobody watches
 them here any more. This console forgets the person's name and address, and keeps the history of their
-computers, which nobody can open. The names of those computers stay in the log of changes. Someone who gets a new account later starts anew and connects their
-computers again.
+computers, which nobody can open. A manager can remove it under **People**. The names of those computers stay in
+the log of changes. Someone who gets a new account later starts anew and connects their computers again.
 
 In production, also set `APP_ENV=production`, `APP_DEBUG=false` and `SESSION_SECURE_COOKIE=true`, and
 serve it over HTTPS only.
@@ -129,22 +149,46 @@ serve it over HTTPS only.
 
 Choose **Add a computer** and follow the steps there: the computer shows a code, you type it in here,
 and someone at the computer says yes to you. The computer then reports its status by itself. It never
-sends file names, folder names, repository addresses, passwords or log text.
+sends file names, repository addresses, passwords or log text, and folder names only if it takes
+[changes from here](#change-settings).
 
 A computer belongs to the person who connected it. [Others see it](#people) only if they are a manager or look after
-that person. Disconnecting one ends its access at once and keeps what it already reported.
+that person. Disconnecting one ends its access at once and keeps the history of its backups.
 
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.
 Otherwise all computers and people share one limit on how often they may try things.
+
+## Change settings
+
+A computer can take changes of its settings from here. That is off until someone at the computer allows it there:
+
+```sh
+restic-station-helper remote-changes allow
+```
+
+Then everyone who sees the computer can ask, on its page, for another name of a backup set, other folders, another
+schedule, or other numbers of backups to keep. Nothing else can be changed from here.
+
+The computer picks a change up at its next contact and has the last word. It checks the change by its own rules, and
+refuses it if the settings were changed there meanwhile. It applies a new name, less frequent backups and keeping
+more of them by itself. For other folders, for keeping fewer backups, for backing up more often or at another time, or when
+the next backup would come sooner than planned, someone at the computer has to say yes first, because then backups can
+be deleted for good, or sooner. Its page here says what became of a change, and an open one can be taken
+back there. A change also ends when whoever asked for it may no longer see the computer.
+
+`restic-station-helper remote-changes stop` on the computer ends it. The computer then no longer sends the names of its
+folders either, the ones that are known here are forgotten, and open changes are refused.
 
 ## People
 
 Under **People**, everyone sees who can see their computers, and what those people can do. There are three roles:
 
 - **Uses their own computers**, like everyone at first.
-- **Looks after others** also sees the computers of the people a manager chose. They can't disconnect them.
-- **Manager** sees everyone's computers, can disconnect them, and decides who can see what.
+- **Looks after others** also sees the computers of the people a manager chose, and can ask for other
+  [settings](#change-settings) there. They can't disconnect them.
+- **Manager** sees everyone's computers, can ask for other settings there, can disconnect and remove them, invites
+  people, and decides who can see what.
 
 Nobody can open files, delete backups or run anything on a computer from here, whatever their role.
 Emails about a computer go only to its owner, who alone decides when.
@@ -159,10 +203,18 @@ php artisan people:manager alex@example.com
 Without an address, it lists the managers. The console never lets the last one stop. If that person's account is
 deleted at auth-manager, or they can't sign in any more, use the same command again for someone else.
 
-Someone who is looked after can end that under **People**. Everything about roles, and every computer that was
-connected or disconnected, is listed there under **Changes**. A deleted account is one line, which stands for its
-roles and all its computers. Managers see all of it, and others see what concerns
-them or the people they look after.
+**Inviting someone** also happens there. auth-manager sends the email, checks that the address is theirs, and lets
+them in. The console shows the link once, in case the email doesn't arrive. Whoever opens it can only join with that
+address. Someone new sees only their own computers, until a manager gives them a role. An address that nobody used is
+forgotten a month after its link expired.
+
+**Removing a computer** forgets it and its history here. A manager can do that once it is disconnected, on its page.
+Its backups stay where they are.
+
+Someone who is looked after can end that under **People**. Everything about roles, everyone who joined, every
+computer that was connected, disconnected or removed, and every change of settings that someone asked for, is
+listed there under **Changes**. A deleted account is one line, which stands for its roles and all its computers.
+Managers see all of it, and others see what concerns them or the people they look after.
 
 ## Light and dark
 

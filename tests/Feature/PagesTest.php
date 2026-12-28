@@ -37,6 +37,8 @@ final class PagesTest extends TestCase
         $this->get('/auth/login')->assertNotFound();
         $this->get('/.well-known/nothing')->assertNotFound();
         $this->get('/oauth/nothing')->assertNotFound()->assertSee('Page not found');
+        auth()->logout();
+        $this->get('/favicon.ico')->assertNotFound()->assertSessionMissing('url.intended');
     }
 
     public function test_scripts_may_only_come_from_this_site(): void

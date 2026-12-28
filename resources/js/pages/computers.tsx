@@ -1,4 +1,6 @@
 import { PageHeader } from 'bwh-ui';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 
 import { api, type Computer } from '../api/client';
 import { needsAttention } from '../attention';
@@ -15,7 +17,17 @@ async function load(signal: AbortSignal) {
     return { computers: (await api('get', '/computers', { query: { dayStarts: starts }, signal })).data, starts };
 }
 
+/** The button that was pressed is gone, so the keyboard begins at what came of it. */
+const focus = (message: HTMLElement | null) => message?.focus();
+
 export function Computers() {
+    const { state } = useLocation() as { state: { removed?: string } | null };
+    const [removed] = useState(state?.removed);
+    const navigate = useNavigate();
+    useEffect(() => {
+        // Said once, and not again after a reload.
+        if (state?.removed) { void navigate('/', { replace: true }); }
+    }, [state, navigate]);
     const { data, problem, reload } = useRefreshed(load);
     const computers = data?.computers;
 
@@ -23,6 +35,7 @@ export function Computers() {
         <>
             <title>Computers · Restic Station</title>
             <PageHeader title="Computers" actions={<a className={mainButton} href="/computers/add">Add a computer</a>} />
+            {removed && <p role="status" ref={focus} tabIndex={-1} className={`mt-6 ${card} wrap-anywhere`}>{removed} and its history were removed.</p>}
             {problem && <LoadProblem problem={problem} again={reload} />}
             {!problem && data === null && <p role="status" className="mt-6">Loading…</p>}
             {computers?.length === 0 && (

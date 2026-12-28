@@ -24,6 +24,18 @@ class Change extends Model
 
     public const string CLOSED = 'closed';
 
+    public const string JOINED = 'joined';
+
+    public const string REMOVED = 'removed';
+
+    public const string SETTINGS_ASKED = 'settings_asked';
+
+    public const string SETTINGS_APPLIED = 'settings_applied';
+
+    public const string SETTINGS_REFUSED = 'settings_refused';
+
+    public const string SETTINGS_WITHDRAWN = 'settings_withdrawn';
+
     public $timestamps = false;
 
     /** @return array<string, string> */

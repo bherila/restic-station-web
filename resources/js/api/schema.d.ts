@@ -80,6 +80,66 @@ export interface paths {
         patch: operations["updateComputer"];
         trace?: never;
     };
+    "/computers/{id}/sets/{set}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ask a computer to change one of its backup sets
+         * @description For everyone who may see the computer. It fetches this at its next contact, and applies or refuses it.
+         *     Whatever could delete backups needs a yes at the computer. This replaces what it hasn't answered yet.
+         *     A name can't have control characters or invisible ones, and a folder is a whole path that begins with
+         *     a slash. The same folders in another order are no change.
+         */
+        put: operations["askForSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computers/{id}/sets/{set}/change/{change}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take back a change that the computer hasn't applied or refused yet */
+        delete: operations["takeBackSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget a disconnected computer and its history. Only for managers.
+         * @description Its backups stay where they are. Also for what a deleted account left behind.
+         */
+        delete: operations["removeComputer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/activity": {
         parameters: {
             query?: never;
@@ -147,6 +207,44 @@ export interface paths {
         post?: never;
         /** Stop someone from looking after the signed-in person. Managers keep seeing everyone. */
         delete: operations["endCare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let someone new sign in here. Only for managers.
+         * @description auth-manager sends the email. Whoever accepts sees only their own computers at first. Inviting the
+         *     same address again ends the earlier link.
+         */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End an invitation that nobody accepted yet. Only for managers. */
+        delete: operations["revokeInvitation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -360,6 +458,8 @@ export interface components {
             owner: components["schemas"]["Owner"];
             /** @description Someone who only looks after its owner can't */
             mayDisconnect: boolean;
+            /** @description A manager can, once it is disconnected */
+            mayRemove: boolean;
             /** @description Its own time, or null when it has the same as its owner's other computers */
             silentAfterDays: number | null;
             /** Format: date-time */
@@ -419,22 +519,27 @@ export interface components {
         };
         ComputerDetails: {
             computer: components["schemas"]["Computer"];
+            /** @description Whether someone at the computer allowed changes from here. Null when it never said, because its version is too old for that. */
+            remoteChanges: boolean | null;
             /** @description More about the computer's sets, in the same order */
             sets: {
-                /** @description As described in computer-api.yaml, in the computer's own time zone */
-                schedule: {
-                    kind: string;
-                    minutes: number | null;
-                    minute: number | null;
-                    hour: number | null;
-                    weekday: number | null;
-                };
+                schedule: components["schemas"]["Schedule"];
                 /**
                  * Format: date-time
                  * @description When the computer said that the next backup is due. Null when it didn't.
                  */
                 nextDue: string | null;
                 days: components["schemas"]["Days"];
+                /** @description What can be changed from here. Null while the computer takes no changes, and when it didn't say. */
+                settings: {
+                    /** @description Send it back as `basedOn` */
+                    version: string;
+                    folders: string[];
+                    keep: components["schemas"]["Keep"];
+                    /** @description The rest can only be changed on the computer */
+                    changeable: ("name" | "folders" | "schedule" | "keep")[];
+                } | null;
+                change: components["schemas"]["SettingsChange"];
                 destinations: {
                     /** Format: uuid */
                     id: string;
@@ -450,6 +555,47 @@ export interface components {
                 }[];
             }[];
         };
+        /** @description As described in computer-api.yaml, in the computer's own time zone */
+        Schedule: {
+            kind: string;
+            minutes: number | null;
+            minute: number | null;
+            hour: number | null;
+            weekday: number | null;
+        };
+        /** @description How many backups of each kind to keep. When all are null, every backup is kept. */
+        Keep: {
+            last: number | null;
+            hourly: number | null;
+            daily: number | null;
+            weekly: number | null;
+            monthly: number | null;
+            yearly: number | null;
+        };
+        /** @description The last change that someone asked for, and what became of it. What would stay as it is, is null. */
+        SettingsChange: {
+            id: number;
+            /**
+             * @description `open` until the computer answers, and `waiting` while someone at the computer has to say yes
+             * @enum {string}
+             */
+            status: "open" | "waiting" | "applied" | "refused";
+            /** @description Why it was refused, as described in computer-api.yaml, or `turned_off` when the computer stopped taking changes */
+            reason: string | null;
+            /** Format: date-time */
+            askedAt: string;
+            askedBy: {
+                /** @description Empty when the account was deleted */
+                name: string;
+                you: boolean;
+            };
+            /** Format: date-time */
+            answeredAt: string | null;
+            name: string | null;
+            folders: string[] | null;
+            schedule: components["schemas"]["Schedule"] | null;
+            keep: components["schemas"]["Keep"] | null;
+        } | null;
         /** @description The last one that arrived, or null when there is none */
         LastRun: {
             /** @description `success`, `warning`, `failed`, `skipped`, or something newer */
@@ -489,14 +635,33 @@ export interface components {
                 /** @description How many are connected */
                 computers: number;
             }[] | null;
+            /** @description Who was invited and hasn't signed in yet. Null for someone who can't invite, or when it isn't set up. */
+            invitations: {
+                id: number;
+                email: string;
+                /**
+                 * Format: date-time
+                 * @description Null when no answer came from auth-manager. It may have sent an email with a link that works.
+                 */
+                expiresAt: string | null;
+                invitedBy: string | null;
+            }[] | null;
+            /** @description Computers of deleted accounts. Only managers get them, and can only remove them. */
+            leftBehind: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: date-time */
+                lastSeenAt: string | null;
+            }[];
         };
         Change: {
             id: number;
-            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer */
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, `settings_withdrawn`, or something newer */
             what: string;
             /** Format: date-time */
             madeAt: string;
-            /** @description Null when nobody did it in the console */
+            /** @description Null when nobody did it in the console. Whoever invited them for `joined`. */
             madeBy: {
                 id: number;
                 /** @description Empty when the account was deleted */
@@ -604,6 +769,7 @@ export interface components {
     parameters: {
         PersonId: number;
         Id: string;
+        SetId: string;
     };
     requestBodies: {
         Code: {
@@ -784,6 +950,124 @@ export interface operations {
             422: components["responses"]["Invalid"];
         };
     };
+    askForSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                set: components["parameters"]["SetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    basedOn: string;
+                    name?: string;
+                    folders?: string[];
+                    schedule?: {
+                        /** @enum {string} */
+                        kind: "everyMinutes" | "hourly" | "daily" | "weekly";
+                        minutes?: number;
+                        minute?: number;
+                        hour?: number;
+                        weekday?: number;
+                    };
+                    keep?: components["schemas"]["Keep"];
+                };
+            };
+        };
+        responses: {
+            /** @description The computer gets it at its next contact */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The computer takes no changes, not this one, or its settings have changed meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+        };
+    };
+    takeBackSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                set: components["parameters"]["SetId"];
+                /** @description Its `id`, so that nobody takes back a later one that they haven't seen */
+                change: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It won't be applied, unless the computer is just doing that */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The computer has answered already, or someone asked for something else meanwhile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description It is still connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listActivity: {
         parameters: {
             query?: {
@@ -912,6 +1196,121 @@ export interface operations {
             };
             401: components["responses"]["SignedOut"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Invited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Lets whoever has that address in. Only shown this once. */
+                            link: string;
+                            emailSent: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            /** @description They are here already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["TooMany"];
+            /** @description auth-manager can't invite anyone now, or this console isn't set up for it */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No answer came from auth-manager. It may have sent the email, and the invitation is listed. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its link no longer works */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description They have accepted it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooMany"];
+            /** @description auth-manager can't do it now, or this console isn't set up for it */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No answer came from auth-manager. The link may still work. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listChanges: {

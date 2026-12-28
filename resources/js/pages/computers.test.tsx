@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { Computer, Connection } from '../api/client';
@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', owner: null, mayDisconnect: true, mayRemove: false, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false,
     silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
@@ -255,6 +255,17 @@ test('each computer leads to its page', async () => {
     await showComputers(laptop);
 
     expect(screen.getByRole('link', { name: 'sams-laptop' }).getAttribute('href')).toBe(`/computers/${laptop.id}`);
+});
+
+test('says what was removed, and begins there', async () => {
+    answers.mockImplementation(() => json({ data: [] }));
+    const State = () => <output>{JSON.stringify(useLocation().state)}</output>;
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { removed: 'sams-laptop' } }]}><Computers /><State /></MemoryRouter>);
+    expect(document.activeElement?.textContent).toBe('sams-laptop and its history were removed.');
+    await screen.findByText('No computers yet');
+    screen.getByText('sams-laptop and its history were removed.');
+    // So it isn't said again after a reload.
+    expect(screen.getByText('null')).toBeTruthy();
 });
 
 test('a failed request can be tried again', async () => {

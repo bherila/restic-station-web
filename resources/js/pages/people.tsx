@@ -7,8 +7,8 @@ import { LoadProblem } from '../load-problem';
 import { PagedList } from '../paged-list';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
-import { button, card, mainButton } from '../styles';
-import { changeText } from '../words';
+import { button, card, field, mainButton } from '../styles';
+import { ago, changeText, dayAndTime, removeQuestion, removing } from '../words';
 
 type Someone = NonNullable<PeopleData['everyone']>[number];
 type Role = { manager: boolean; looksAfter: number[] };
@@ -54,6 +54,8 @@ export function People() {
                         </>
                     )}
                     {last.everyone && <Everyone people={last.everyone} changed={changed} />}
+                    {last.invitations && <Invite invitations={last.invitations} changed={changed} />}
+                    {last.leftBehind.length > 0 && <LeftBehind computers={last.leftBehind} changed={changed} />}
                     <h2 className="mt-8 text-lg font-semibold">Changes</h2>
                     <PagedList key={made} label="Changes" load={loadChanges} row={(change) => <ChangeRow key={change.id} change={change} />} empty="Nothing yet." />
                 </div>
@@ -83,7 +85,7 @@ function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: Pe
                     <li key={id} className={row}>
                         <p className="font-semibold wrap-anywhere">{name}</p>
                         <p className="text-sm text-ui-fg-muted">
-                            {manager ? 'A manager. Sees how your backups go, can disconnect your computers, and decides who else sees them.' : 'Looks after you. Sees how your backups go.'}
+                            {manager ? 'A manager. Sees how your backups go, can ask for other settings, can disconnect your computers, and decides who else sees them.' : 'Looks after you. Sees how your backups go, and can ask for other settings.'}
                         </p>
                         {looksAfterYou && !manager && (
                             <AskFirst className="mt-3" action="Stop sharing" yes="Stop sharing" no="Keep sharing" done={changed}
@@ -93,7 +95,7 @@ function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: Pe
                     </li>
                 ))}
             </ul>
-            <p className="mt-3 text-sm text-ui-fg-muted">Nobody can open your files, delete backups or run anything on your computers from here.</p>
+            <p className="mt-3 text-sm text-ui-fg-muted">Nobody can open your files, delete backups or run anything on your computers from here. Settings only change on a computer that allows it, and it asks there before anything is deleted. Whoever sees such a computer also sees the names of the folders it backs up.</p>
             {everyone === null && !seenBy.some(({ manager }) => manager) && (
                 <p className={`mt-3 ${card}`}>
                     There is no manager yet. Whoever runs this server chooses the first one there, with <code className="wrap-anywhere">php artisan people:manager alex@example.com</code>.
@@ -142,8 +144,8 @@ function Everyone({ people, changed }: { people: Someone[]; changed: (done?: boo
             <h3 className="mt-6 font-semibold">What each role can do</h3>
             <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
                 {[['Uses their own computers', 'Sees and changes only their own.'],
-                    ['Looks after others', 'Also sees chosen people’s computers. Can’t disconnect them.'],
-                    ['Manager', 'Sees everyone’s computers, can disconnect them, and decides who can see what.']].map(([role, can]) => (
+                    ['Looks after others', 'Also sees chosen people’s computers, and can ask for other settings there. Can’t disconnect them.'],
+                    ['Manager', 'Sees everyone’s computers, can disconnect and remove them, invites people, and decides who can see what.']].map(([role, can]) => (
                     <div key={role} className="contents">
                         <dt className="font-medium">{role}</dt>
                         <dd className="text-ui-fg-muted">{can}</dd>
@@ -224,6 +226,116 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
             </div>
             {problem && <p role="alert" className="mt-3 text-ui-alert">{problem}</p>}
         </form>
+    );
+}
+
+const inviting = {
+    403: 'You can’t invite anyone. Whoever runs the sign-in decides who may.',
+    409: 'Someone with this address is here already, or is just being invited.',
+    422: 'This isn’t an email address.',
+    504: 'No answer came, so the email may have gone out or not. Invite them again to be sure.',
+    503: 'Nobody can be invited now. Try again later. Whoever runs this server finds the reason in its log.',
+};
+
+function Invite({ invitations, changed }: { invitations: NonNullable<PeopleData['invitations']>; changed: () => void }) {
+    const [email, setEmail] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState('');
+    const [sent, setSent] = useState<{ email: string; link: string; emailSent: boolean } | null>(null);
+
+    async function invite(address: string) {
+        setBusy(true);
+        setProblem('');
+        setSent(null);
+        try {
+            const { data } = await api('post', '/invitations', { body: { email: address } });
+            setSent({ email: address, ...data });
+            // They may have begun with the next one.
+            setEmail((typed) => (typed.trim() === address ? '' : typed));
+        } catch (error) {
+            setProblem(`${address}: ${explain(error, inviting)}`);
+        } finally {
+            setBusy(false);
+            // Also after a failure, which may have left one that nobody is sure about.
+            changed();
+        }
+    }
+
+    return (
+        <>
+            <h2 className="mt-8 text-lg font-semibold">Invite someone</h2>
+            <form className={`mt-3 ${card}`} onSubmit={(event) => { event.preventDefault(); void invite(email.trim()); }}>
+                <div className="flex flex-wrap items-end gap-3">
+                    <label className="flex min-w-0 grow flex-col gap-1 font-medium">
+                        Their email address
+                        <input type="email" required maxLength={255} autoComplete="off" className={`${field} w-full`} value={email} onChange={(event) => setEmail(event.target.value)} />
+                    </label>
+                    <button type="submit" className={mainButton} aria-disabled={busy} onClick={(event) => { if (busy) { event.preventDefault(); } }}>Invite</button>
+                </div>
+                <p className="mt-2 text-sm text-ui-fg-muted">They can sign in here, and see only their own computers at first.</p>
+                {problem && <p role="alert" className="mt-3 text-ui-alert wrap-anywhere">{problem}</p>}
+                <div role="status" className="mt-3 empty:hidden">
+                    {sent && (
+                        <>
+                            <p className="wrap-anywhere">
+                                {sent.emailSent ? `${sent.email} gets an email. You can also send them this link yourself.` : `The email to ${sent.email} couldn’t be sent. Send them this link yourself.`}
+                                {' '}It works once, for that address only, and isn’t shown again.
+                            </p>
+                            <input readOnly aria-label={`Link for ${sent.email}`} className={`mt-2 w-full ${field}`} value={sent.link} onFocus={(event) => event.target.select()} />
+                        </>
+                    )}
+                </div>
+            </form>
+            {invitations.length > 0 && (
+                <ul className={`mt-3 ${card} py-2`} role="list" aria-label="Invited">
+                    {invitations.map((invitation) => (
+                        <li key={invitation.id} className={row}>
+                            <p className="font-semibold wrap-anywhere">{invitation.email}</p>
+                            <p className="text-sm text-ui-fg-muted wrap-anywhere">
+                                {invitationText(invitation.expiresAt)}
+                                {invitation.invitedBy && ` · invited by ${invitation.invitedBy}`}
+                            </p>
+                            <div className="mt-3 flex flex-wrap items-start gap-3">
+                                <button type="button" className={button} aria-label={`Invite ${invitation.email} again`} aria-disabled={busy}
+                                    onClick={() => { if (!busy) { void invite(invitation.email); } }}>Invite again</button>
+                                <AskFirst action="End invitation" label={`End invitation for ${invitation.email}`} yes="End it" no="Keep it"
+                                    done={() => { setSent((last) => (last?.email.toLowerCase() === invitation.email ? null : last)); changed(); }}
+                                    question={`End the invitation for ${invitation.email}? The link stops working.${invitation.expiresAt === null ? ' They may get one more email, but no link works once this is done. If they have accepted already, they can sign in.' : ''}`}
+                                    run={() => api('delete', '/invitations/{id}', { path: { id: invitation.id } })}
+                                    byStatus={{ 404: 'It has ended already.', 409: 'They have accepted it, and can sign in now.' }} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </>
+    );
+}
+
+function invitationText(expiresAt: string | null): string {
+    if (expiresAt === null) {
+        return 'Nobody knows whether the email went out. If it did, its link works';
+    }
+
+    return Date.parse(expiresAt) > Date.now() ? `Hasn’t signed in yet. The link works until ${dayAndTime(expiresAt)}` : 'The link has expired';
+}
+
+function LeftBehind({ computers, changed }: { computers: PeopleData['leftBehind']; changed: () => void }) {
+    return (
+        <>
+            <h2 className="mt-8 text-lg font-semibold">Computers of deleted accounts</h2>
+            <p className="mt-1 text-ui-fg-muted">They don’t report here any more, and nobody can open their history.</p>
+            <ul className={`mt-3 ${card} py-2`} role="list" aria-label="Computers of deleted accounts">
+                {computers.map(({ id, name, lastSeenAt }) => (
+                    <li key={id} className={row}>
+                        <p className="font-semibold wrap-anywhere">{name}</p>
+                        <p className="text-sm text-ui-fg-muted">{lastSeenAt === null ? 'Never reported' : `Last report ${ago(lastSeenAt)}`}</p>
+                        <AskFirst className="mt-3" action="Remove" label={`Remove ${name}`} byStatus={removing} yes="Remove for good" no="Keep it" done={changed} question={removeQuestion(name)}
+                            run={() => api('delete', '/computers/{id}/history', { path: { id } })} />
+                    </li>
+                ))}
+            </ul>
+        </>
     );
 }
 

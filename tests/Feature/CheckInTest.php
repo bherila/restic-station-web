@@ -48,6 +48,7 @@ final class CheckInTest extends TestCase
             'name' => 'sams-laptop',
             'owner' => null,
             'mayDisconnect' => true,
+            'mayRemove' => false,
             'platform' => 'linux',
             'version' => '0.1.7',
             'state' => 'connected',

@@ -16,7 +16,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /** The computers that the signed-in person may see. Everything starts from who they are, never from the address alone. */
@@ -41,7 +40,9 @@ final class ComputersController
 
         return response()->json(['data' => [
             'computer' => $this->describe($request->user(), $computer, $this->lastBackups($only), new Failing($only)),
-            'sets' => Details::sets($computer, $days),
+            'sets' => Details::sets($computer, $days, $request->user()),
+            // Null when it never said. Then it is older than changes from here.
+            'remoteChanges' => $computer->remote_changes,
         ]]);
     }
 
@@ -56,19 +57,30 @@ final class ComputersController
         return response()->noContent();
     }
 
+    /** Forgets a computer and its history. Its backups stay where they are. */
+    public function remove(Request $request, string $id): Response
+    {
+        $viewer = $request->user();
+        $seen = Reach::computers($viewer)->find($id) ?? ($viewer->is_manager ? Reach::leftBehind()->findOrFail($id) : abort(404));
+        Reach::locked($viewer, $seen, function (User $viewer, Computer $computer): void {
+            abort_unless($viewer->is_manager, 403);
+            abort_unless(Reach::mayRemove($viewer, $computer), 409, 'Disconnect it first.');
+            Change::note(Change::REMOVED, $viewer, $computer->user, computer: $computer->name);
+            $computer->delete();
+        });
+
+        return response()->noContent();
+    }
+
     public function destroy(Request $request, string $id): Response
     {
         $seen = Reach::computers($request->user())->findOrFail($id);
-        DB::transaction(function () use ($seen, $request): void {
-            // Their role may just have ended. People before computers, as in CloseAccount.
-            $people = User::whereKey([$request->user()->id, $seen->user_id])->orderBy('id')->lockForUpdate()->get();
-            $computer = Computer::lockForUpdate()->findOrFail($seen->id);
-            $viewer = $people->find($request->user()->id);
-            abort_unless($viewer !== null && Reach::mayDisconnect($viewer, $computer), 403);
+        Reach::locked($request->user(), $seen, function (User $viewer, Computer $computer): void {
+            abort_unless(Reach::mayDisconnect($viewer, $computer), 403);
             if ($computer->disconnect()) {
                 Change::note(Change::DISCONNECTED, $viewer, $computer->user, computer: $computer->name);
             }
-        }, attempts: 3);
+        });
 
         return response()->noContent();
     }
@@ -104,6 +116,7 @@ final class ComputersController
             'name' => $computer->name,
             'owner' => $computer->ownerFor($viewer),
             'mayDisconnect' => Reach::mayDisconnect($viewer, $computer),
+            'mayRemove' => Reach::mayRemove($viewer, $computer),
             'platform' => $computer->platform,
             'version' => $computer->version,
             'state' => $state,

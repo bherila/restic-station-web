@@ -11,11 +11,13 @@ interface Props {
     run: () => Promise<unknown>;
     done: () => void;
     byStatus?: Record<number, string>;
+    /** Says what it acts on, where several look the same. */
+    label?: string;
     className?: string;
 }
 
 /** A button that asks before it does something. The keyboard goes along with what opens and closes. */
-export function AskFirst({ action, question, yes, no, run, done, byStatus, className = '' }: Props) {
+export function AskFirst({ action, question, yes, no, run, done, byStatus, label, className = '' }: Props) {
     const [asking, setAsking] = useState(false);
     const [asked, setAsked] = useState(false);
     const [problem, setProblem] = useState('');
@@ -38,5 +40,5 @@ export function AskFirst({ action, question, yes, no, run, done, byStatus, class
                 <button type="button" autoFocus className={button} onClick={() => { setAsking(false); setAsked(true); setProblem(''); }}>{no}</button>
             </div>
         </div>
-    ) : <button type="button" autoFocus={asked} className={`${className} ${button}`} onClick={() => setAsking(true)}>{action}</button>;
+    ) : <button type="button" autoFocus={asked} aria-label={label} className={`${className} ${button}`} onClick={() => setAsking(true)}>{action}</button>;
 }

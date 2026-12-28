@@ -114,6 +114,45 @@ final class PeopleTest extends TestCase
         $this->getJson('/api/v1/people')->assertJsonPath('data.looksAfter', []);
     }
 
+    public function test_a_manager_removes_a_computer_with_its_history(): void
+    {
+        $computer = $this->computerOf($this->person);
+        $address = "/api/v1/computers/$computer->id";
+        $this->assertDescribed($this->actingAs($this->manager)->deleteJson("$address/history")->assertConflict(), 'delete', '/api/v1/computers/{id}/history');
+        $this->getJson($address.self::days())->assertJsonPath('data.computer.mayRemove', false);
+        $computer->disconnect();
+
+        foreach ([$this->person, $this->carer] as $viewer) {
+            $this->actingAs($viewer)->getJson($address.self::days())->assertJsonPath('data.computer.mayRemove', false);
+            $this->assertDescribed($this->deleteJson("$address/history")->assertForbidden(), 'delete', '/api/v1/computers/{id}/history');
+        }
+        $this->actingAs($this->other)->deleteJson("$address/history")->assertNotFound();
+        $this->assertSame(4, Run::count());
+
+        $this->actingAs($this->manager)->getJson($address.self::days())->assertJsonPath('data.computer.mayRemove', true);
+        $this->assertDescribed($this->deleteJson("$address/history")->assertNoContent(), 'delete', '/api/v1/computers/{id}/history');
+        $this->assertNull($computer->fresh());
+        $this->assertSame(3, Run::count());
+        $this->deleteJson("$address/history")->assertNotFound();
+        $this->getJson('/api/v1/changes')->assertJsonPath('data.0.what', 'removed')->assertJsonPath('data.0.computer', 'sams-laptop')->assertJsonPath('data.0.person.name', 'Sam Rivera');
+    }
+
+    public function test_only_a_manager_removes_what_a_deleted_account_left_behind(): void
+    {
+        $computer = $this->computerOf($this->person);
+        $computer->disconnect();
+        $this->person->delete();
+        $address = "/api/v1/computers/$computer->id/history";
+
+        $this->actingAs($this->carer)->getJson('/api/v1/people')->assertJsonPath('data.leftBehind', []);
+        $this->deleteJson($address)->assertNotFound();
+
+        $people = $this->actingAs($this->manager)->getJson('/api/v1/people')->assertJsonPath('data.leftBehind', [['id' => $computer->id, 'name' => 'sams-laptop', 'lastSeenAt' => null]]);
+        $this->assertDescribed($people, 'get', '/api/v1/people');
+        $this->deleteJson($address)->assertNoContent();
+        $this->getJson('/api/v1/people')->assertJsonPath('data.leftBehind', []);
+    }
+
     public function test_everyone_sees_who_can_see_their_computers(): void
     {
         $answer = $this->actingAs($this->person)->getJson('/api/v1/people')->assertOk()->assertExactJson(['data' => [
@@ -123,6 +162,8 @@ final class PeopleTest extends TestCase
             ],
             'looksAfter' => [],
             'everyone' => null,
+            'invitations' => null,
+            'leftBehind' => [],
         ]]);
         $this->assertDescribed($answer, 'get', '/api/v1/people');
 
@@ -186,6 +227,10 @@ final class PeopleTest extends TestCase
         $computer = $this->computerOf($this->person);
         $this->actingAs($this->manager)->deleteJson('/api/v1/computers/'.$computer->id)->assertForbidden();
         $this->assertNull($computer->fresh()->disconnected_at);
+
+        $computer->disconnect();
+        $this->deleteJson("/api/v1/computers/$computer->id/history")->assertForbidden();
+        $this->assertNotNull($computer->fresh());
     }
 
     public function test_a_change_whose_answer_was_lost_can_be_sent_again(): void

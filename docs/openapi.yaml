@@ -168,6 +168,134 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /computers/{id}/sets/{set}/change:
+    put:
+      operationId: askForSettings
+      summary: Ask a computer to change one of its backup sets
+      description: |
+        For everyone who may see the computer. It fetches this at its next contact, and applies or refuses it.
+        Whatever could delete backups needs a yes at the computer. This replaces what it hasn't answered yet.
+        A name can't have control characters or invisible ones, and a folder is a whole path that begins with
+        a slash. The same folders in another order are no change.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/SetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [basedOn]
+              description: Leave out what should stay as it is.
+              properties:
+                basedOn:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                name:
+                  type: string
+                  maxLength: 200
+                folders:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                    maxLength: 1000
+                schedule:
+                  type: object
+                  additionalProperties: false
+                  required: [kind]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [everyMinutes, hourly, daily, weekly]
+                    minutes:
+                      type: integer
+                      minimum: 5
+                      maximum: 10080
+                    minute:
+                      type: integer
+                      minimum: 0
+                      maximum: 59
+                    hour:
+                      type: integer
+                      minimum: 0
+                      maximum: 23
+                    weekday:
+                      type: integer
+                      minimum: 1
+                      maximum: 7
+                keep:
+                  $ref: '#/components/schemas/Keep'
+      responses:
+        '204':
+          description: The computer gets it at its next contact
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The computer takes no changes, not this one, or its settings have changed meanwhile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /computers/{id}/sets/{set}/change/{change}:
+    delete:
+      operationId: takeBackSettings
+      summary: Take back a change that the computer hasn't applied or refused yet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/SetId'
+        - name: change
+          in: path
+          required: true
+          description: Its `id`, so that nobody takes back a later one that they haven't seen
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: It won't be applied, unless the computer is just doing that
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The computer has answered already, or someone asked for something else meanwhile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /computers/{id}/history:
+    delete:
+      operationId: removeComputer
+      summary: Forget a disconnected computer and its history. Only for managers.
+      description: Its backups stay where they are. Also for what a deleted account left behind.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Removed for good
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: It is still connected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /activity:
     get:
       operationId: listActivity
@@ -292,6 +420,107 @@ paths:
           $ref: '#/components/responses/SignedOut'
         '404':
           $ref: '#/components/responses/NotFound'
+  /invitations:
+    post:
+      operationId: invite
+      summary: Let someone new sign in here. Only for managers.
+      description: |
+        auth-manager sends the email. Whoever accepts sees only their own computers at first. Inviting the
+        same address again ends the earlier link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+      responses:
+        '200':
+          description: Invited
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [link, emailSent]
+                    properties:
+                      link:
+                        type: string
+                        description: Lets whoever has that address in. Only shown this once.
+                      emailSent:
+                        type: boolean
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: They are here already
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '503':
+          description: auth-manager can't invite anyone now, or this console isn't set up for it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: No answer came from auth-manager. It may have sent the email, and the invitation is listed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      summary: End an invitation that nobody accepted yet. Only for managers.
+      parameters:
+        - $ref: '#/components/parameters/PersonId'
+      responses:
+        '204':
+          description: Its link no longer works
+        '401':
+          $ref: '#/components/responses/SignedOut'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: They have accepted it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '503':
+          description: auth-manager can't do it now, or this console isn't set up for it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: No answer came from auth-manager. The link may still work.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /changes:
     get:
       operationId: listChanges
@@ -438,6 +667,13 @@ components:
         minimum: 1
     Id:
       name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SetId:
+      name: set
       in: path
       required: true
       schema:
@@ -644,7 +880,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, owner, mayDisconnect, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, overdueKnown, needsAttention, sets]
+      required: [id, name, owner, mayDisconnect, mayRemove, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, overdueKnown, needsAttention, sets]
       properties:
         id:
           type: string
@@ -666,6 +902,9 @@ components:
         mayDisconnect:
           type: boolean
           description: Someone who only looks after its owner can't
+        mayRemove:
+          type: boolean
+          description: A manager can, once it is disconnected
         silentAfterDays:
           type: integer
           nullable: true
@@ -762,38 +1001,24 @@ components:
     ComputerDetails:
       type: object
       additionalProperties: false
-      required: [computer, sets]
+      required: [computer, remoteChanges, sets]
       properties:
         computer:
           $ref: '#/components/schemas/Computer'
+        remoteChanges:
+          type: boolean
+          nullable: true
+          description: Whether someone at the computer allowed changes from here. Null when it never said, because its version is too old for that.
         sets:
           type: array
           description: More about the computer's sets, in the same order
           items:
             type: object
             additionalProperties: false
-            required: [schedule, nextDue, days, destinations]
+            required: [schedule, nextDue, days, settings, change, destinations]
             properties:
               schedule:
-                type: object
-                additionalProperties: false
-                required: [kind, minutes, minute, hour, weekday]
-                description: As described in computer-api.yaml, in the computer's own time zone
-                properties:
-                  kind:
-                    type: string
-                  minutes:
-                    type: integer
-                    nullable: true
-                  minute:
-                    type: integer
-                    nullable: true
-                  hour:
-                    type: integer
-                    nullable: true
-                  weekday:
-                    type: integer
-                    nullable: true
+                $ref: '#/components/schemas/Schedule'
               nextDue:
                 type: string
                 format: date-time
@@ -801,6 +1026,30 @@ components:
                 description: When the computer said that the next backup is due. Null when it didn't.
               days:
                 $ref: '#/components/schemas/Days'
+              settings:
+                type: object
+                nullable: true
+                description: What can be changed from here. Null while the computer takes no changes, and when it didn't say.
+                additionalProperties: false
+                required: [version, folders, keep, changeable]
+                properties:
+                  version:
+                    type: string
+                    description: Send it back as `basedOn`
+                  folders:
+                    type: array
+                    items:
+                      type: string
+                  keep:
+                    $ref: '#/components/schemas/Keep'
+                  changeable:
+                    type: array
+                    description: The rest can only be changed on the computer
+                    items:
+                      type: string
+                      enum: [name, folders, schedule, keep]
+              change:
+                $ref: '#/components/schemas/SettingsChange'
               destinations:
                 type: array
                 items:
@@ -828,6 +1077,100 @@ components:
                       nullable: true
                     lastCheck:
                       $ref: '#/components/schemas/LastRun'
+    Schedule:
+      type: object
+      additionalProperties: false
+      required: [kind, minutes, minute, hour, weekday]
+      description: As described in computer-api.yaml, in the computer's own time zone
+      properties:
+        kind:
+          type: string
+        minutes:
+          type: integer
+          nullable: true
+        minute:
+          type: integer
+          nullable: true
+        hour:
+          type: integer
+          nullable: true
+        weekday:
+          type: integer
+          nullable: true
+    Keep:
+      type: object
+      additionalProperties: false
+      description: How many backups of each kind to keep. When all are null, every backup is kept.
+      required: [last, hourly, daily, weekly, monthly, yearly]
+      properties:
+        last:
+          type: integer
+          nullable: true
+        hourly:
+          type: integer
+          nullable: true
+        daily:
+          type: integer
+          nullable: true
+        weekly:
+          type: integer
+          nullable: true
+        monthly:
+          type: integer
+          nullable: true
+        yearly:
+          type: integer
+          nullable: true
+    SettingsChange:
+      type: object
+      nullable: true
+      description: The last change that someone asked for, and what became of it. What would stay as it is, is null.
+      additionalProperties: false
+      required: [id, status, reason, askedAt, askedBy, answeredAt, name, folders, schedule, keep]
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          enum: [open, waiting, applied, refused]
+          description: '`open` until the computer answers, and `waiting` while someone at the computer has to say yes'
+        reason:
+          type: string
+          nullable: true
+          description: Why it was refused, as described in computer-api.yaml, or `turned_off` when the computer stopped taking changes
+        askedAt:
+          type: string
+          format: date-time
+        askedBy:
+          type: object
+          additionalProperties: false
+          required: [name, you]
+          properties:
+            name:
+              type: string
+              description: Empty when the account was deleted
+            you:
+              type: boolean
+        answeredAt:
+          type: string
+          format: date-time
+          nullable: true
+        name:
+          type: string
+          nullable: true
+        folders:
+          type: array
+          nullable: true
+          items:
+            type: string
+        schedule:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Schedule'
+        keep:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Keep'
     LastRun:
       type: object
       nullable: true
@@ -861,7 +1204,7 @@ components:
     People:
       type: object
       additionalProperties: false
-      required: [seenBy, looksAfter, everyone]
+      required: [seenBy, looksAfter, everyone, invitations, leftBehind]
       properties:
         seenBy:
           type: array
@@ -916,6 +1259,44 @@ components:
               computers:
                 type: integer
                 description: How many are connected
+        invitations:
+          type: array
+          nullable: true
+          description: Who was invited and hasn't signed in yet. Null for someone who can't invite, or when it isn't set up.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, email, expiresAt, invitedBy]
+            properties:
+              id:
+                type: integer
+              email:
+                type: string
+              expiresAt:
+                type: string
+                format: date-time
+                nullable: true
+                description: Null when no answer came from auth-manager. It may have sent an email with a link that works.
+              invitedBy:
+                type: string
+                nullable: true
+        leftBehind:
+          type: array
+          description: Computers of deleted accounts. Only managers get them, and can only remove them.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, lastSeenAt]
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              lastSeenAt:
+                type: string
+                format: date-time
+                nullable: true
     Change:
       type: object
       additionalProperties: false
@@ -925,14 +1306,14 @@ components:
           type: integer
         what:
           type: string
-          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer'
+          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, `settings_withdrawn`, or something newer'
         madeAt:
           type: string
           format: date-time
         madeBy:
           type: object
           nullable: true
-          description: Null when nobody did it in the console
+          description: Null when nobody did it in the console. Whoever invited them for `joined`.
           additionalProperties: false
           required: [id, name, you]
           properties:

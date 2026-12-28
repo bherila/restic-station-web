@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -21,10 +21,10 @@ const destination: Details['destinations'][number] = {
 const details: Details = {
     schedule: { kind: 'daily', minutes: null, minute: 0, hour: 21, weekday: null }, nextDue: hoursAgo(-5),
     days: ['unknown', ...Array<'good'>(12).fill('good'), 'not_good'],
-    destinations: [destination],
+    settings: null, change: null, destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
-    id, name: 'sams-laptop', owner: null, mayDisconnect: true, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
+    id, name: 'sams-laptop', owner: null, mayDisconnect: true, mayRemove: false, platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
     sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };
@@ -39,8 +39,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function show(changes: Partial<typeof computer> = {}, sets: Details[] = [details], runs = [run(1)]) {
-    answers.mockImplementation((_, address) => address.startsWith('/api/v1/activity') ? json({ data: runs, next: null }) : json({ data: { computer: { ...computer, ...changes }, sets } }));
+async function show(changes: Partial<typeof computer> = {}, sets: Details[] = [details], runs = [run(1)], remoteChanges: boolean | null = null) {
+    answers.mockImplementation((_, address) => address.startsWith('/api/v1/activity') ? json({ data: runs, next: null }) : json({ data: { computer: { ...computer, ...changes }, remoteChanges, sets } }));
     render(<MemoryRouter initialEntries={[`/computers/${id}`]}><Routes><Route path="/computers/:id" element={<ComputerPage />} /></Routes></MemoryRouter>);
     await screen.findByRole('heading', { level: 1, name: changes.name ?? 'sams-laptop' });
 }
@@ -213,4 +213,69 @@ test('says whose computer it is, and offers only what the reader may do', async 
 
     await show();
     expect(screen.getByRole('link', { name: 'Who can see your computers' }).getAttribute('href')).toBe('/people');
+});
+
+test('a manager removes a disconnected computer, and goes back to the list', async () => {
+    await show({ state: 'disconnected', mayRemove: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove this computer' }));
+    screen.getByText(/^Remove sams-laptop and its history here\?/);
+    answers.mockImplementation(() => new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove for good' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).toBeNull());
+    expect(answers.mock.calls.at(-1)).toEqual(['DELETE', `/api/v1/computers/${id}/history`]);
+});
+
+const settings: Details['settings'] = {
+    version: 'a'.repeat(64), folders: ['/home/sam/Documents', '/home/sam/Letters'], changeable: ['name', 'folders'],
+    keep: { last: null, hourly: null, daily: 7, weekly: null, monthly: 12, yearly: null },
+};
+const change: NonNullable<Details['change']> = {
+    id: 7, status: 'open', reason: null, askedAt: hoursAgo(1), askedBy: { name: 'Alex Rivera', you: false }, answeredAt: null, name: 'Papers', folders: null, schedule: null, keep: null,
+};
+
+test('settings are shown, and can be changed where the computer allows it', async () => {
+    await show({}, [{ ...details, settings }], [], true);
+    expect(screen.getByText('/home/sam/Documents, /home/sam/Letters')).toBeTruthy();
+    expect(screen.getByText('7 daily and 12 monthly backups')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Change settings of Documents' }).getAttribute('href')).toBe(`/computers/${id}/sets/b`);
+    expect(screen.queryByText(/remote-changes allow/)).toBeNull();
+    cleanup();
+
+    await show({ state: 'disconnected' }, [{ ...details, settings }], [], true);
+    expect(screen.queryByRole('link', { name: /Change settings/ })).toBeNull();
+    cleanup();
+
+    await show({}, [details], [], false);
+    expect(screen.getByText('restic-station-helper remote-changes allow')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Change settings/ })).toBeNull();
+    cleanup();
+
+    // An older version doesn't know that command.
+    await show({}, [details], [], null);
+    expect(screen.queryByText(/remote-changes allow/)).toBeNull();
+});
+
+test.each<[Partial<typeof change>, string[], boolean]>([
+    [{}, ['Alex Rivera asked for other settings, 1 hour ago', 'Name: Papers', 'picks it up at its next contact'], true],
+    [{ status: 'waiting', askedBy: { name: 'Alex Rivera', you: true } }, ['You asked for other settings', 'Someone at the computer has to say yes'], true],
+    [{ status: 'refused', reason: 'said_no' }, ['asked for other settings', 'Nothing changed: someone at the computer said no.'], false],
+    [{ status: 'refused', reason: 'something_new' }, ['Nothing changed: for a reason that this page doesn’t know.'], false],
+    [{ status: 'applied', answeredAt: hoursAgo(3), askedBy: { name: '', you: false } }, ['Someone whose account was deleted changed the settings, 3 hours ago'], false],
+])('says what became of a change %#', async (part, texts, open) => {
+    await show({}, [{ ...details, settings, change: { ...change, ...part } }], [], true);
+
+    const card = screen.getByRole('link', { name: 'Change settings of Documents' }).closest('li')!.textContent;
+    texts.forEach((text) => expect(card).toContain(text));
+    expect(screen.queryByRole('button', { name: 'Take it back' }) !== null).toBe(open);
+});
+
+test('a change can be taken back, after a question', async () => {
+    await show({}, [{ ...details, settings, change }], [], true);
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+    expect(screen.getByText('Take back the change of Documents?')).toBeTruthy();
+    answers.mockImplementationOnce(() => new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+
+    await waitFor(() => expect(answers).toHaveBeenCalledWith('DELETE', `/api/v1/computers/${id}/sets/b/change/7`));
 });

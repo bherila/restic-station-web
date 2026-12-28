@@ -1,6 +1,7 @@
 import type { Activity, Change, ComputerDetails } from './api/client';
 
 type Schedule = ComputerDetails['sets'][number]['schedule'];
+export type Keep = NonNullable<ComputerDetails['sets'][number]['settings']>['keep'];
 
 /** Null for a word that this version doesn't know, also when JavaScript would find it on every object. */
 function find<T>(words: Record<string, T>, word: string): T | null {
@@ -11,6 +12,16 @@ const platforms: Record<string, string> = { macos: 'macOS', linux: 'Linux' };
 
 export function platformName(platform: string): string {
     return find(platforms, platform) ?? platform;
+}
+
+export const removing = {
+    403: 'Only a manager can remove it.',
+    404: 'It isn’t here any more. Someone may just have removed it.',
+    409: 'It is connected. Disconnect it first.',
+};
+
+export function removeQuestion(name: string): string {
+    return `Remove ${name} and its history here? This can’t be undone. Its backups stay where they are.`;
 }
 
 /** Whose computer it is, unless it's the reader's own. */
@@ -94,6 +105,47 @@ export function scheduleText({ kind, minutes, minute, hour, weekday }: Schedule)
         || 'On a schedule that this version doesn’t know';
 }
 
+export const kindsToKeep = ['last', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'] as const;
+
+/** Like "7 daily and 12 monthly backups". */
+export function keepText(keep: Keep): string {
+    const kinds = kindsToKeep.filter((kind) => keep[kind] !== null);
+    const one = kinds.length === 1 && keep[kinds[0]!] === 1;
+    if (one && keep.last === 1) {
+        return 'The last backup';
+    }
+
+    return kinds.length === 0 ? 'Every backup' : `${new Intl.ListFormat('en-GB').format(kinds.map((kind) => (kind === 'last' ? `the last ${keep.last}` : `${keep[kind]} ${kind}`)))} backup${one ? '' : 's'}`
+        .replace(/^t/, 'T');
+}
+
+/** Whether the computer would delete backups that it keeps now. */
+export function keepsFewer(now: Keep, wanted: Keep): boolean {
+    const every = (keep: Keep) => kindsToKeep.every((kind) => keep[kind] === null);
+
+    return !every(wanted) && (every(now) || kindsToKeep.some((kind) => (now[kind] ?? 0) > (wanted[kind] ?? 0)));
+}
+
+/** Below 0 when it would back up more often, and 0 for another time. An unknown schedule counts as a rare one. */
+export function howRare(now: Schedule, wanted: Schedule): number {
+    const minutes = ({ kind, minutes }: Schedule) => find({ everyMinutes: minutes ?? 0, hourly: 60, daily: 1440, weekly: 10080 }, kind) ?? Infinity;
+
+    return Math.sign(minutes(wanted) - minutes(now));
+}
+
+const refusals: Record<string, string> = {
+    changed_there: 'the settings were changed on the computer meanwhile',
+    said_no: 'someone at the computer said no',
+    not_changeable: 'this can only be changed on the computer',
+    not_valid: 'the computer can’t use these settings',
+    no_such_set: 'the computer doesn’t have this backup set any more',
+    turned_off: 'the computer takes no changes from here any more',
+};
+
+export function refusalText(reason: string | null): string {
+    return (reason && find(refusals, reason)) ?? 'for a reason that this page doesn’t know';
+}
+
 /** In steps of 1000, as macOS counts. */
 export function size(bytes: number): string {
     const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'petabyte'];
@@ -146,12 +198,18 @@ export function changeText({ what, madeAt, madeBy, person, carer, computer }: Ch
         connected: `${computer} was connected`,
         disconnected: `${computer} was disconnected`,
         closed: 'An account was deleted',
+        joined: `${first(person)} joined`,
+        removed: `${computer} was removed with its history`,
+        settings_asked: `${computer} was asked to change its settings`,
+        settings_applied: `${computer} changed its settings as asked`,
+        settings_refused: `${computer} didn’t change its settings`,
+        settings_withdrawn: `${computer} was no longer asked to change its settings`,
     };
     return {
         title: find(words, what) ?? 'Something changed that this page doesn’t know yet',
         detail: [
             computer && !person.you && (person.name ? `${person.name}’s computer` : 'from a deleted account'),
-            madeBy ? `by ${named(madeBy)}` : computer ? 'on the computer itself' : what !== 'closed' && 'on the server',
+            madeBy ? `${what === 'joined' ? 'invited ' : ''}by ${named(madeBy)}` : computer ? 'on the computer itself' : !['joined', 'closed'].includes(what) && 'on the server',
             dayAndTime(madeAt),
         ].filter(Boolean).join(' · '),
     };

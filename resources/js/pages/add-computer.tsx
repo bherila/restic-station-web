@@ -104,7 +104,10 @@ function WhatIsSent() {
                 <li>The labels of its destinations, and whether they can be reached</li>
                 <li>When each backup ran, how it ended, sizes and how long it took</li>
             </ul>
-            <p className="mt-3">Never file or folder names, passwords, or the files themselves.</p>
+            <p className="mt-3">
+                Never the names of files, passwords, or the files themselves. It adds the names of the folders it backs up only once
+                someone at the computer allows changing its settings from here.
+            </p>
         </section>
     );
 }
