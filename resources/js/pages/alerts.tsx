@@ -3,14 +3,13 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 
 import { type Alerts as AlertsData, api, type Computer } from '../api/client';
 import { explain } from '../problems';
-import { button, card, mainButton } from '../styles';
+import { button, card, field, mainButton } from '../styles';
 
 type Choices = AlertsData['choices'];
 type Days = Choices['silentAfterDays'];
 
 const days: Days[] = [1, 3, 7, 14, 30];
 const daysText = (count: number) => (count === 1 ? '1 day' : `${count} days`);
-const select = 'min-h-11 rounded-lg border border-stone-400 bg-white px-3';
 
 export function Alerts() {
     const [loaded, setLoaded] = useState<{ alerts: AlertsData; computers: Computer[] } | null>(null);
@@ -104,7 +103,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
 
     return (
         <form className="mt-6 flex max-w-2xl flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(save); }}>
-            {emailProblem && <p role="alert" className={`${card} font-semibold text-red-800`}>{emailProblems[emailProblem]}</p>}
+            {emailProblem && <p role="alert" className={`${card} font-semibold text-ui-alert`}>{emailProblems[emailProblem]}</p>}
             <fieldset className={card} disabled={busy}>
                 <legend className="float-left mb-3 w-full font-semibold">Email me when</legend>
                 <div className="clear-both">
@@ -123,7 +122,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 <legend className="sr-only">When to email about silence</legend>
                 <label className="flex flex-col gap-1 font-medium">
                     Email me about silence after
-                    <select className={select} value={choices.silentAfterDays} onChange={(event) => choose({ silentAfterDays: Number(event.target.value) as Days })}>
+                    <select className={field} value={choices.silentAfterDays} onChange={(event) => choose({ silentAfterDays: Number(event.target.value) as Days })}>
                         {days.map((count) => <option key={count} value={count}>{daysText(count)}</option>)}
                     </select>
                 </label>
@@ -134,7 +133,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                             {connected.map((computer) => (
                                 <label key={computer.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                                     <span className="min-w-0 break-words">{computer.name}</span>
-                                    <select className={select} value={(computer.id in own ? own[computer.id] : computer.silentAfterDays) ?? ''}
+                                    <select className={field} value={(computer.id in own ? own[computer.id] : computer.silentAfterDays) ?? ''}
                                         onChange={(event) => {
                                             setOwn({ ...own, [computer.id]: event.target.value === '' ? null : Number(event.target.value) as Days });
                                             setDone('');
@@ -148,7 +147,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                     </details>
                 )}
             </fieldset>
-            <p className="text-stone-700">
+            <p className="text-ui-fg-muted">
                 Emails go to <span className="break-words font-medium">{alerts.email}</span>. You get one when a problem starts and one when it’s solved, not one every day.
             </p>
             <div className="flex flex-wrap items-center gap-3">
@@ -159,7 +158,7 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
                 </button>
             </div>
             <p role="status" className="empty:hidden">{done}</p>
-            {problem && <p role="alert" className="text-red-800">{problem}
+            {problem && <p role="alert" className="text-ui-alert">{problem}
                 {unsaved.length > 0 && <span className="block break-words">Unsaved: {unsaved.map(({ name }) => name).join(', ')}</span>}
             </p>}
         </form>
@@ -168,11 +167,11 @@ function Form({ alerts, computers }: { alerts: AlertsData; computers: Computer[]
 
 function Choice({ checked, change, title, children }: { checked: boolean; change: (checked: boolean) => void; title: string; children: ReactNode }) {
     return (
-        <label className="flex cursor-pointer items-start gap-3 border-t border-stone-200 py-3">
-            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-amber-800" checked={checked} onChange={(event) => change(event.target.checked)} />
+        <label className="flex cursor-pointer items-start gap-3 border-t border-ui-line py-3">
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-ui-tint-fg" checked={checked} onChange={(event) => change(event.target.checked)} />
             <span>
                 <span className="block font-semibold">{title}</span>
-                <span className="block text-sm text-stone-600">{children}</span>
+                <span className="block text-sm text-ui-fg-muted">{children}</span>
             </span>
         </label>
     );

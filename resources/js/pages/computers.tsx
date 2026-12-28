@@ -21,7 +21,7 @@ export function Computers() {
             {computers?.length === 0 && (
                 <div className={`mt-6 ${card}`}>
                     <h2 className="font-semibold">No computers yet</h2>
-                    <p className="mt-2 text-stone-700">Add the first one to see here whether its backups run.</p>
+                    <p className="mt-2 text-ui-fg-muted">Add the first one to see here whether its backups run.</p>
                 </div>
             )}
             {computers !== null && computers.length > 0 && (
@@ -41,11 +41,11 @@ function ComputerCard({ computer }: { computer: Computer }) {
                     <span className="min-w-0 break-words">{computer.name}</span>
                 </a>
             </h2>
-            <p className="text-sm text-stone-600">{platformName(computer.platform)} · Restic Station {computer.version}</p>
+            <p className="text-sm text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <ComputerStatus computer={computer} />
             <ul className="mt-3 flex flex-col gap-2" role="list">
                 {computer.sets.map((set) => (
-                    <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-stone-200 pt-2">
+                    <li key={set.id} className="flex flex-wrap justify-between gap-x-6 border-t border-ui-line pt-2">
                         <span className="min-w-0 wrap-anywhere">{set.name}</span>
                         <SetStatus computer={computer} set={set} />
                         <Overdue set={set} />

@@ -20,11 +20,11 @@ function contact({ state, lastSeenAt, connectedAt }: Computer): string {
 export function ComputerStatus({ computer }: { computer: Computer }) {
     return (
         <>
-            <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-red-800' : ''}`}>{contact(computer)}</p>
+            <p className={`mt-3 ${computer.state === 'silent' ? 'font-semibold text-ui-alert' : ''}`}>{contact(computer)}</p>
             {computer.partialConfiguration && <p className="mt-3 font-semibold">Some backup sets or destinations may be missing from this report.</p>}
             {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
-                <p className="mt-3 font-semibold text-red-800">Something on this computer needs attention. Open Restic Station there to see what.</p>
+                <p className="mt-3 font-semibold text-ui-alert">Something on this computer needs attention. Open Restic Station there to see what.</p>
             )}
         </>
     );
@@ -47,7 +47,7 @@ export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
     }
 
     return (
-        <span className={`flex items-center gap-2 ${good ? '' : 'font-semibold text-red-800'} ${good && !current ? 'text-stone-600' : ''}`}>
+        <span className={`flex items-center gap-2 ${good ? '' : 'font-semibold text-ui-alert'} ${good && !current ? 'text-ui-fg-muted' : ''}`}>
             {(current || !good) && <Icon name={good ? 'circle-check' : 'flag'} className="size-4 shrink-0" />}
             {set.running && current ? 'Backing up now. ' : ''}{text}{last?.status === 'success' && set.needsAttention ? '. Needs attention on the computer.' : ''}
         </span>
@@ -56,7 +56,7 @@ export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
 
 export function Overdue({ set }: { set: Set }) {
     return set.overdue.map(({ kind, destination, lastSuccessAt }, index) => (
-        <p key={index} className="mt-1 w-full font-semibold wrap-anywhere text-red-800">
+        <p key={index} className="mt-1 w-full font-semibold wrap-anywhere text-ui-alert">
             {kind === 'backup' ? 'Backup' : 'Copy'} to {destination} is overdue. {lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.
         </p>
     ));

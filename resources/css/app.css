@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './no-palette.css';
 @import '@fontsource-variable/instrument-sans';
 @import 'bwh-ui/ui.css';
 @import 'bwh-ui/tailwind.css';
@@ -7,4 +8,31 @@
 
 @theme {
     --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+ * A colour has a name, such as text-ui-fg-muted or bg-card, and behind it a light and a dark value. Most are
+ * bwh-ui's, and these are ours. The screens use only names, so none of them has to know about dark mode.
+ */
+@theme inline {
+    --color-page: var(--page);
+    --color-card: var(--card);
+    --color-control: var(--control);
+}
+
+@layer base {
+    :root {
+        color-scheme: light;
+        --page: #fafaf9;
+        --card: #ffffff;
+        /* The edge of a field, which is all that shows where it is. */
+        --control: #85858c;
+    }
+
+    .dark {
+        color-scheme: dark;
+        --page: #111110;
+        --card: var(--ui-panel);
+        --control: #7c7c84;
+    }
 }

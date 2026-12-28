@@ -1,0 +1,4 @@
+/* Tailwind's own colours don't change in dark mode, so there are none: bg-white does nothing here. */
+@theme {
+    --color-*: initial;
+}
