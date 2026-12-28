@@ -189,8 +189,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       bwh-ui:
-        specifier: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz
-        version: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz(react@19.3.1)
+        specifier: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz
+        version: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -612,12 +612,16 @@ packages:
   brace-expansion@2.1.8:
     resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz:
-    resolution: {integrity: sha512-F0u8uLPShuZGVRhAmhvnBywGyHz5P183Xsy78NJQ6d++xP+w32DiFSZSvCpKFQ9rsnrjtbewiDjm/OouPdearg==, tarball: https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz}
-    version: 0.2.1
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz:
+    resolution: {integrity: sha512-bqXyx4s7mYN3UcQXkpgXiGm1WIX44zoHa1fCP/v1U3ujB77rW7xSL0+8/6fvkkgSFwMX/NnUfWdsr70GoGCV3Q==, tarball: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz}
+    version: 0.3.1
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
+      '@types/react': ^18.3.0 || ^19.0.0
       react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
@@ -1427,9 +1431,11 @@ snapshots:
     dependencies:
       balanced-match: 1.0.2
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.2.1/bwh-ui-0.2.1.tgz(react@19.3.1):
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.4
 
   chai@6.3.0: {}
 
