@@ -492,11 +492,11 @@ export interface components {
         };
         Change: {
             id: number;
-            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, or something newer */
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer */
             what: string;
             /** Format: date-time */
             madeAt: string;
-            /** @description Null when it was done on the server or on the computer itself */
+            /** @description Null when nobody did it in the console */
             madeBy: {
                 id: number;
                 /** @description Empty when the account was deleted */

@@ -58,13 +58,15 @@ final class ComputersController
 
     public function destroy(Request $request, string $id): Response
     {
-        $computer = Reach::computers($request->user())->with('user')->findOrFail($id);
-        abort_unless(Reach::mayDisconnect($request->user(), $computer), 403);
-        DB::transaction(function () use ($computer, $request): void {
-            // Once, also when two people do it at the same time.
-            $computer = Computer::lockForUpdate()->find($computer->id);
-            if ($computer !== null && $computer->disconnect()) {
-                Change::note(Change::DISCONNECTED, $request->user(), $computer->user, computer: $computer->name);
+        $seen = Reach::computers($request->user())->findOrFail($id);
+        DB::transaction(function () use ($seen, $request): void {
+            // Their role may just have ended. People before computers, as in CloseAccount.
+            $people = User::whereKey([$request->user()->id, $seen->user_id])->orderBy('id')->lockForUpdate()->get();
+            $computer = Computer::lockForUpdate()->findOrFail($seen->id);
+            $viewer = $people->find($request->user()->id);
+            abort_unless($viewer !== null && Reach::mayDisconnect($viewer, $computer), 403);
+            if ($computer->disconnect()) {
+                Change::note(Change::DISCONNECTED, $viewer, $computer->user, computer: $computer->name);
             }
         }, attempts: 3);
 

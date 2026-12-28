@@ -182,6 +182,31 @@ final class PeopleTest extends TestCase
 
         $this->change($this->manager, $this->person, manager: true)->assertForbidden();
         $this->assertSame([$this->other->id], User::where('is_manager', true)->pluck('id')->all());
+
+        $computer = $this->computerOf($this->person);
+        $this->actingAs($this->manager)->deleteJson('/api/v1/computers/'.$computer->id)->assertForbidden();
+        $this->assertNull($computer->fresh()->disconnected_at);
+    }
+
+    public function test_a_change_whose_answer_was_lost_can_be_sent_again(): void
+    {
+        foreach ([1, 2] as $time) {
+            $this->change($this->manager, $this->other, looksAfter: [$this->person])->assertNoContent();
+        }
+        $this->assertSame(1, Change::count());
+
+        // That is no way around being a manager.
+        $this->change($this->carer, $this->other, looksAfter: [$this->person])->assertForbidden();
+    }
+
+    public function test_an_account_that_is_deleted_while_a_page_is_put_together_has_no_name(): void
+    {
+        $computer = $this->computerOf($this->person);
+        $this->person->forceFill(['name' => ''])->save();
+        $this->person->delete();
+
+        $this->assertSame(['id' => $this->person->id, 'name' => ''], $computer->ownerFor($this->manager));
+        $this->assertIsString($computer->state());
     }
 
     public function test_there_is_always_a_manager(): void

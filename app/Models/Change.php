@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Who changed what: a line of the log. Never edited, and names people by id, so a deleted account leaves no name. */
+/** Who changed what: a line of the log. Never edited. People are in it by id, so the name of a deleted one is gone. Names of computers stay. */
 #[Unguarded]
 class Change extends Model
 {
@@ -21,6 +21,8 @@ class Change extends Model
     public const string CONNECTED = 'connected';
 
     public const string DISCONNECTED = 'disconnected';
+
+    public const string CLOSED = 'closed';
 
     public $timestamps = false;
 

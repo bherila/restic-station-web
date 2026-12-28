@@ -150,6 +150,6 @@ function Disconnect({ computer, changed }: { computer: Computer; changed: () => 
     return (
         <AskFirst className="mt-8" action="Disconnect this computer" yes="Disconnect" no="Keep it" done={changed}
             question={`Disconnect ${withOwner(computer.name, computer.owner)}? It keeps backing up, but stops reporting here. What it already reported stays.`}
-            run={() => api('delete', '/computers/{id}', { path: { id: computer.id } })} />
+            run={() => api('delete', '/computers/{id}', { path: { id: computer.id } })} byStatus={{ 403: 'You can’t disconnect this computer any more.' }} />
     );
 }

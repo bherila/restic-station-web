@@ -1,5 +1,5 @@
 import { PageHeader } from 'bwh-ui';
-import { type FormEvent, useCallback, useState } from 'react';
+import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, ApiError, type Change, type People as PeopleData } from '../api/client';
 import { AskFirst } from '../ask-first';
@@ -18,10 +18,22 @@ const loadChanges = (before: number | null, signal: AbortSignal) => api('get', '
 const row = 'border-t border-ui-line py-4 first:border-t-0';
 
 export function People() {
-    const { data, problem, reload } = useRefreshed(load);
+    const { data, last, problem, reload } = useRefreshed(load);
     // Counts the changes made here, so that the log below shows them at once.
     const [made, setMade] = useState(0);
-    const changed = useCallback(() => { setMade((count) => count + 1); reload(); }, [reload]);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const justChanged = useRef(false);
+    const changed = useCallback(() => { justChanged.current = true; setMade((count) => count + 1); reload(); }, [reload]);
+
+    // A change can take away what the keyboard was on.
+    useEffect(() => {
+        if (data && justChanged.current) {
+            justChanged.current = false;
+            if (document.activeElement === document.body) {
+                heading.current?.focus();
+            }
+        }
+    }, [data]);
 
     return (
         <>
@@ -29,28 +41,40 @@ export function People() {
             <PageHeader title="People" description="Who can see whose computers." />
             {problem && <LoadProblem problem={problem} again={reload} />}
             {!problem && data === null && <p role="status" className="mt-6">Loading…</p>}
-            {data && (
-                <>
-                    <SeenBy people={data} changed={changed} />
-                    {data.looksAfter.length > 0 && (
+            {/* Hidden while the server doesn't answer, not gone, so that an open form keeps what was chosen. */}
+            {last && (
+                <div hidden={data === null}>
+                    <SeenBy people={last} changed={changed} heading={heading} />
+                    {last.looksAfter.length > 0 && (
                         <>
                             <h2 className="mt-8 text-lg font-semibold">You look after</h2>
-                            <p className={`mt-3 ${card} wrap-anywhere`}>{data.looksAfter.map(({ name }) => name).join(', ')}</p>
+                            <p className={`mt-3 ${card} wrap-anywhere`}>{last.looksAfter.map(({ name }) => name).join(', ')}</p>
                         </>
                     )}
-                    {data.everyone && <Everyone people={data.everyone} changed={changed} />}
+                    {last.everyone && <Everyone people={last.everyone} changed={changed} />}
                     <h2 className="mt-8 text-lg font-semibold">Changes</h2>
                     <PagedList key={made} label="Changes" load={loadChanges} row={(change) => <ChangeRow key={change.id} change={change} />} empty="Nothing yet." />
-                </>
+                </div>
             )}
         </>
     );
 }
 
-function SeenBy({ people: { seenBy, everyone }, changed }: { people: PeopleData; changed: () => void }) {
+async function stopSharing(id: number) {
+    try {
+        await api('delete', '/people/{id}/care', { path: { id } });
+    } catch (error) {
+        // It had ended already. The page then shows whether they still see something, as a manager.
+        if (!(error instanceof ApiError && error.status === 404)) {
+            throw error;
+        }
+    }
+}
+
+function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: PeopleData; changed: () => void; heading: RefObject<HTMLHeadingElement | null> }) {
     return (
         <>
-            <h2 className="mt-6 text-lg font-semibold">Who can see your computers</h2>
+            <h2 ref={heading} tabIndex={-1} className="mt-6 text-lg font-semibold">Who can see your computers</h2>
             <ul className={`mt-3 ${card} py-2`} role="list" aria-label="Who can see your computers">
                 {seenBy.length === 0 && <li className="py-4">Only you.</li>}
                 {seenBy.map(({ id, name, manager, looksAfterYou }) => (
@@ -62,7 +86,7 @@ function SeenBy({ people: { seenBy, everyone }, changed }: { people: PeopleData;
                         {looksAfterYou && !manager && (
                             <AskFirst className="mt-3" action="Stop sharing" yes="Stop sharing" no="Keep sharing" done={changed}
                                 question={`Stop ${name} from seeing your computers? Only a manager can allow it again.`}
-                                run={() => api('delete', '/people/{id}/care', { path: { id } })} byStatus={{ 404: `${name} can’t see them any more.` }} />
+                                run={() => stopSharing(id)} />
                         )}
                     </li>
                 ))}
@@ -143,18 +167,22 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
     const others = people.filter(({ id }) => id !== person.id);
     const onlyManager = before.manager && !others.some(({ manager }) => manager);
 
+    // Without anyone who was deleted since they were ticked. Their box is gone, so nobody could untick it.
+    const chosen = { ...now, looksAfter: now.looksAfter.filter((id) => others.some((other) => other.id === id)) };
+
     async function save(event: FormEvent) {
         event.preventDefault();
         setBusy(true);
         setProblem('');
         try {
-            await api('put', '/people/{id}/role', { path: { id: person.id }, body: { now, before } });
+            await api('put', '/people/{id}/role', { path: { id: person.id }, body: { now: chosen, before } });
             close();
             changed();
         } catch (error) {
             setProblem(explain(error, refused));
             setBusy(false);
-            if (error instanceof ApiError) {
+            // Not when it can't be done at all: the form would go, and the reason with it.
+            if (error instanceof ApiError && [409, 422].includes(error.status)) {
                 changed();
             }
         }
@@ -164,8 +192,8 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
         <form className="mt-4" aria-label={`What ${person.name} can see`} onSubmit={(event) => void save(event)}>
             <fieldset disabled={busy}>
                 <label className="flex min-h-11 items-center gap-3">
-                    <input type="checkbox" autoFocus className="size-5 shrink-0 accent-ui-tint-fg" checked={now.manager} aria-disabled={onlyManager}
-                        onChange={(event) => { if (!onlyManager) { setNow({ ...now, manager: event.target.checked }); } }} />
+                    <input type="checkbox" autoFocus className="size-5 shrink-0 accent-ui-tint-fg" checked={now.manager} aria-disabled={onlyManager && now.manager}
+                        onChange={(event) => { if (event.target.checked || !onlyManager) { setNow({ ...now, manager: event.target.checked }); } }} />
                     <span>Manager: sees everyone and decides who can see what{onlyManager && '. There has to be at least one, so choose another first'}</span>
                 </label>
                 {!now.manager && others.length > 0 && (

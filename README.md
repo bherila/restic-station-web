@@ -119,7 +119,7 @@ auth-manager can't be reached, emails still go out.
 asks auth-manager for deleted accounts (see [Alerts](#alerts) for how to run it). The person is signed out,
 their computers are disconnected and no emails go out. Backups on those computers go on, but nobody watches
 them here any more. This console forgets the person's name and address, and keeps the history of their
-computers, which nobody can open. Someone who gets a new account later starts anew and connects their
+computers, which nobody can open. The names of those computers stay in the log of changes. Someone who gets a new account later starts anew and connects their
 computers again.
 
 In production, also set `APP_ENV=production`, `APP_DEBUG=false` and `SESSION_SECURE_COOKIE=true`, and
@@ -160,7 +160,8 @@ Without an address, it lists the managers. The console never lets the last one s
 deleted at auth-manager, or they can't sign in any more, use the same command again for someone else.
 
 Someone who is looked after can end that under **People**. Everything about roles, and every computer that was
-connected or disconnected, is listed there under **Changes**. Managers see all of it, and others see what concerns
+connected or disconnected, is listed there under **Changes**. A deleted account is one line, which stands for its
+roles and all its computers. Managers see all of it, and others see what concerns
 them or the people they look after.
 
 ## Light and dark

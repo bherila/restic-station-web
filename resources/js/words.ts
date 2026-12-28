@@ -15,7 +15,7 @@ export function platformName(platform: string): string {
 
 /** Whose computer it is, unless it's the reader's own. */
 export function withOwner(name: string, owner: { name: string } | null): string {
-    return owner ? `${name} (${owner.name})` : name;
+    return owner?.name ? `${name} (${owner.name})` : name;
 }
 
 const problems: Record<string, string> = {
@@ -145,12 +145,13 @@ export function changeText({ what, madeAt, madeBy, person, carer, computer }: Ch
         not_looked_after: `${first(carer)} stopped looking after ${named(person)}`,
         connected: `${computer} was connected`,
         disconnected: `${computer} was disconnected`,
+        closed: 'An account was deleted',
     };
     return {
         title: find(words, what) ?? 'Something changed that this page doesn’t know yet',
         detail: [
             computer && !person.you && (person.name ? `${person.name}’s computer` : 'from a deleted account'),
-            madeBy ? `by ${named(madeBy)}` : computer ? 'on the computer itself' : 'on the server',
+            madeBy ? `by ${named(madeBy)}` : computer ? 'on the computer itself' : what !== 'closed' && 'on the server',
             dayAndTime(madeAt),
         ].filter(Boolean).join(' · '),
     };

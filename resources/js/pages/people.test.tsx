@@ -72,6 +72,18 @@ test('someone can end that another person looks after them, after a question', a
 
     await waitFor(() => expect(screen.queryByText('Robin Rivera')).toBeNull());
     expect(change.mock.calls).toEqual([['DELETE', '/api/v1/people/2/care', undefined]]);
+    // The button is gone, so the keyboard goes on from the heading.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Who can see your computers' })));
+});
+
+test('someone who meanwhile became a manager still sees them, and the page says so', async () => {
+    await show(forSam);
+    change.mockImplementation(() => json({}, 404));
+    people = { ...forSam, seenBy: forSam.seenBy.map((other) => ({ ...other, manager: true, looksAfterYou: false })) };
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
+
+    await waitFor(() => expect(rows('Who can see your computers')[1]).toMatch(/^Robin RiveraA manager/));
 });
 
 test('a manager sees everyone with their role', async () => {
@@ -135,6 +147,7 @@ test('the log says who changed what', async () => {
     const [me, kim, gone] = [{ id: 1, name: 'Alex', you: true }, { id: 2, name: 'Kim', you: false }, { id: 3, name: '', you: false }];
     const madeAt = new Date().toISOString();
     changes = [
+        { id: 8, what: 'closed', madeBy: null, person: gone, carer: null, computer: null, madeAt },
         { id: 7, what: 'manager', madeBy: null, person: me, carer: null, computer: null, madeAt },
         { id: 6, what: 'not_manager', madeBy: me, person: kim, carer: null, computer: null, madeAt },
         { id: 5, what: 'not_looked_after', madeBy: kim, person: gone, carer: me, computer: null, madeAt },
@@ -146,7 +159,8 @@ test('the log says who changed what', async () => {
     await show(forAlex);
     await screen.findByText('You became a manager');
 
-    expect(rows('Changes').map((text) => text!.replace(/ · Today, .*/, ''))).toEqual([
+    expect(rows('Changes').map((text) => text!.replace(/( · )?Today, .*/, ''))).toEqual([
+        'An account was deleted',
         'You became a manageron the server',
         'Kim stopped being a managerby you',
         'You stopped looking after a deleted accountby Kim',
@@ -156,4 +170,61 @@ test('the log says who changed what', async () => {
         'Something changed that this page doesn’t know yetby a deleted account',
     ]);
     expect(document.querySelector('b')).toBeNull();
+});
+
+test.each([[403, 'You aren’t a manager any more.'], [404, 'They aren’t here any more.']])('a change that can’t be made at all says why: %i', async (status, why) => {
+    await show(forAlex);
+    edit('Sam Rivera');
+    change.mockImplementation(() => json({}, status));
+    people = { ...forAlex, everyone: null };
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(why);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('alert').textContent).toBe(why);
+});
+
+test('someone who was ticked and then deleted doesn’t block the change', async () => {
+    await show(forAlex);
+    edit('Robin Rivera');
+    fireEvent.click(screen.getByLabelText(/^Alex Rivera/));
+    change.mockImplementation(() => json({}, 422));
+    people = { ...forAlex, everyone: [robin, sam] };
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText(/^Alex Rivera/)).toBeNull());
+
+    change.mockImplementation(done);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(change.mock.calls[1]![2]).toEqual({ now: { manager: false, looksAfter: [3] }, before: { manager: false, looksAfter: [3] } }));
+});
+
+test('someone who became the only manager meanwhile can tick it again', async () => {
+    await show({ ...forAlex, everyone: [alex, { ...robin, manager: true }, sam] });
+    edit('Alex Rivera');
+    fireEvent.click(screen.getByLabelText(/^Manager/));
+    change.mockImplementation(() => json({}, 422));
+    people = forAlex;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const manager = await screen.findByLabelText<HTMLInputElement>(/There has to be at least one/);
+    fireEvent.click(manager);
+    expect(manager.checked).toBe(true);
+    fireEvent.click(manager);
+    expect(manager.checked).toBe(true);
+});
+
+test('a refresh that fails keeps an open form, but shows nothing old', async () => {
+    await show(forAlex);
+    edit('Sam Rivera');
+    fireEvent.click(screen.getByLabelText(/^Manager/));
+    const answering = globalThis.fetch;
+    vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); });
+    fireEvent(document, new Event('visibilitychange'));
+    expect((await screen.findByRole('alert')).textContent).toContain('The server didn’t answer');
+    expect(screen.queryByRole('heading', { name: 'Everyone' })).toBeNull();
+
+    vi.stubGlobal('fetch', answering);
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByRole('heading', { name: 'Everyone' });
+    expect(screen.getByLabelText<HTMLInputElement>(/^Manager/).checked).toBe(true);
 });

@@ -925,14 +925,14 @@ components:
           type: integer
         what:
           type: string
-          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, or something newer'
+          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, or something newer'
         madeAt:
           type: string
           format: date-time
         madeBy:
           type: object
           nullable: true
-          description: Null when it was done on the server or on the computer itself
+          description: Null when nobody did it in the console
           additionalProperties: false
           required: [id, name, you]
           properties:

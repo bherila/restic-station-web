@@ -17,24 +17,29 @@ final class Roles
 {
     /**
      * @param  User|null  $by  null when it is done on the server
-     * @param  list<int>  $looksAfter
+     * @param  list<int>|null  $looksAfter  null to leave it as it is
      * @param  array{manager: bool, looksAfter: list<int>}|null  $before  what the change was based on
      *
      * @throws RoleRefused
      */
-    public function change(?User $by, int $id, bool $manager, array $looksAfter, ?array $before = null): void
+    public function change(?User $by, int $id, bool $manager, ?array $looksAfter, ?array $before = null): void
     {
         DB::transaction(function () use ($by, $id, $manager, $looksAfter, $before): void {
-            $people = $this->lock([$id, ...$looksAfter, ...($by === null ? [] : [$by->id])]);
+            $people = $this->lock([$id, ...$looksAfter ?? [], ...($by === null ? [] : [$by->id])]);
             if ($by !== null && ! $people->find($by->id)?->is_manager) {
                 throw new RoleRefused(403, 'Only a manager can do this.');
             }
             $person = $people->find($id) ?? throw new RoleRefused(404, 'This person isn’t here any more.');
             $now = $this->looksAfter($person);
+            $looksAfter ??= $now;
+            // Also when the same change arrives twice, because the first answer was lost.
+            if ($person->is_manager === $manager && ! array_diff($looksAfter, $now) && ! array_diff($now, $looksAfter)) {
+                return;
+            }
             if ($before !== null && ($before['manager'] !== $person->is_manager || array_diff($before['looksAfter'], $now) || array_diff($now, $before['looksAfter']))) {
                 throw new RoleRefused(409, 'Someone else changed this meanwhile.');
             }
-            if (in_array($id, $looksAfter, true) || $people->only($looksAfter)->count() !== count(array_unique($looksAfter))) {
+            if (in_array($id, $looksAfter, true) || $people->only($new = array_diff($looksAfter, $now))->count() !== count($new)) {
                 throw new RoleRefused(422, 'They can only look after someone else who is here.');
             }
             if ($person->is_manager && ! $manager && $people->where('is_manager', true)->count() === 1) {
@@ -45,9 +50,9 @@ final class Roles
                 $person->forceFill(['is_manager' => $manager])->save();
                 Change::note($manager ? Change::MANAGER : Change::NOT_MANAGER, $by, $person);
             }
-            foreach (array_diff($looksAfter, $now) as $new) {
-                DB::table('looks_after')->insert(['carer_id' => $id, 'person_id' => $new]);
-                Change::note(Change::LOOKED_AFTER, $by, $people->find($new), $person);
+            foreach ($new as $added) {
+                DB::table('looks_after')->insert(['carer_id' => $id, 'person_id' => $added]);
+                Change::note(Change::LOOKED_AFTER, $by, $people->find($added), $person);
             }
             foreach (array_diff($now, $looksAfter) as $old) {
                 $this->end($by, $person, User::withTrashed()->findOrFail($old));

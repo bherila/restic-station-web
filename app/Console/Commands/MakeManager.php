@@ -35,7 +35,7 @@ final class MakeManager extends Command
 
         $person = $people->sole();
         try {
-            $roles->change(null, $person->id, true, $roles->looksAfter($person));
+            $roles->change(null, $person->id, true, null);
         } catch (RoleRefused $refused) {
             $this->error($refused->getMessage());
 
