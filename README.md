@@ -171,10 +171,10 @@ Then everyone who sees the computer can ask, on its page, for another name of a 
 schedule, or other numbers of backups to keep. Nothing else can be changed from here.
 
 The computer picks a change up at its next contact and has the last word. It checks the change by its own rules, and
-refuses it if the settings were changed there meanwhile. It applies a new name, a new schedule and keeping more
-backups by itself. For other folders, for keeping fewer backups, or for backing up more often while older backups are
-deleted, someone at the computer has to say yes first, because then backups are deleted for good, or sooner. The same
-goes for another new schedule within a day. Its page here says what became of a change, and an open one can be taken
+refuses it if the settings were changed there meanwhile. It applies a new name, less frequent backups and keeping
+more of them by itself. For other folders, for keeping fewer backups, for backing up more often or at another time, or when
+the next backup would come sooner than planned, someone at the computer has to say yes first, because then backups can
+be deleted for good, or sooner. Its page here says what became of a change, and an open one can be taken
 back there. A change also ends when whoever asked for it may no longer see the computer.
 
 `restic-station-helper remote-changes stop` on the computer ends it. The computer then no longer sends the names of its

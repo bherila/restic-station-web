@@ -42,8 +42,9 @@ info:
     - If it stopped after it wrote the `id` down, and doesn't know what became of the change, it answers
       `applied` if the settings are what was asked for. Otherwise it refuses with `other` and doesn't try again.
     - It waits for a yes there before it uses other folders, keeps fewer backups of any kind, backs up more
-      often while older backups are deleted, or changes the schedule again within a day of the last change
-      from here while older backups are deleted. Each of these could delete backups, or delete them sooner.
+      often or as often at another time, or changes a schedule so that the next backup would come sooner
+      than planned. Each of these could delete backups, or delete them sooner. For a schedule, that doesn't
+      depend on what the set keeps, because other sets, also on other computers, can delete backups in the same repository.
       The pages of the console tell people that this is so.
     - After a yes it fetches the changes again, right before it applies one. It only applies what is still
       there and is what the person saw: others may have taken it back, or may no longer be allowed to ask.
