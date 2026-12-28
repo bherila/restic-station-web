@@ -148,7 +148,6 @@ final class InvitationsTest extends TestCase
             'too many' => [ApplicationInvitationError::RateLimited, 429],
             'it cannot send email' => [ApplicationInvitationError::MailUnavailable, 503],
             'it is not enabled there' => [ApplicationInvitationError::ApplicationNotEnabled, 503],
-            'it is away' => [ApplicationInvitationError::Unavailable, 503],
         ];
     }
 
@@ -163,6 +162,57 @@ final class InvitationsTest extends TestCase
         $this->provider->refuseNext('revoke', $why);
         $this->deleteJson('/api/v1/invitations/'.Invitation::sole()->id)->assertStatus($status);
         $this->assertSame(1, Invitation::count());
+    }
+
+    public function test_a_lost_answer_is_never_taken_for_no_invitation(): void
+    {
+        foreach ([ApplicationInvitationError::Unavailable, ApplicationInvitationError::InvalidResponse] as $lost) {
+            $this->provider->refuseNext('create', $lost);
+            $this->assertDescribed($this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertStatus(504), 'post', '/api/v1/invitations');
+            $this->assertNull(Invitation::sole()->invitation_id);
+        }
+        $people = $this->getJson('/api/v1/people')->assertJsonPath('data.invitations.0.expiresAt', null);
+        $this->assertDescribed($people, 'get', '/api/v1/people');
+
+        // A refusal says nothing about the one before.
+        $this->provider->refuseNext('create', ApplicationInvitationError::RateLimited);
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertTooManyRequests();
+        $this->assertNull(Invitation::sole()->invitation_id);
+
+        // Ending it makes sure that no link works, and never says so without knowing.
+        $address = '/api/v1/invitations/'.Invitation::sole()->id;
+        $this->provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        $this->assertDescribed($this->deleteJson($address)->assertStatus(504), 'delete', '/api/v1/invitations/{id}');
+        $this->assertNull(Invitation::sole()->invitation_id);
+        $this->deleteJson($address)->assertNoContent();
+        $this->provider->assertRevoked(1, actor: 'subject1');
+        $this->assertSame(0, Invitation::count());
+    }
+
+    public function test_a_lost_answer_forgets_which_invitation_was_known_and_a_refusal_does_not(): void
+    {
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $before = Invitation::sole()->getAttributes();
+        $this->provider->refuseNext('create', ApplicationInvitationError::RateLimited);
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertTooManyRequests();
+        $this->assertEquals($before, Invitation::sole()->getAttributes());
+
+        $this->provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertStatus(504);
+        $this->assertSame([$before['id'], null], [Invitation::sole()->id, Invitation::sole()->invitation_id]);
+
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $this->assertSame(2, Invitation::sole()->invitation_id);
+    }
+
+    public function test_someone_who_gets_an_invited_address_is_no_longer_waited_for(): void
+    {
+        $person = User::factory()->create(['email' => 'sam@example.com']);
+        $this->postJson('/api/v1/invitations', ['email' => 'kim@example.com'])->assertOk();
+        $person->update(['name' => 'Sam']);
+        $this->assertSame(1, Invitation::count());
+        $person->update(['email' => 'Kim@example.com']);
+        $this->assertSame(0, Invitation::count());
     }
 
     public function test_without_keys_nobody_is_asked(): void

@@ -13,7 +13,9 @@ use BWH\AuthManager\Support\Mount;
 use Dotenv\Dotenv;
 use Dotenv\Repository\Adapter\ArrayAdapter;
 use Dotenv\Repository\RepositoryBuilder;
+use ErrorException;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\DB;
@@ -129,7 +131,11 @@ final class InstallEmbeddedSignIn extends Command
 
     private function ensureKeys(): bool
     {
-        $this->ensureInvitationKeys();
+        try {
+            $this->ensureInvitationKeys();
+        } catch (ErrorException|FileNotFoundException) {
+            $this->components->warn('The keys for inviting people could not be written to '.config('auth-manager-embedded.keys_path').'. Signing in works without them.');
+        }
         $found = array_filter(['oauth-private.key', 'oauth-public.key'], fn (string $key): bool => File::exists(Passport::keyPath($key)));
         if (count($found) === 2) {
             return true;
@@ -154,7 +160,10 @@ final class InstallEmbeddedSignIn extends Command
             File::put($folder.'/invitations-private.pem', $pem);
         }
         // Always the one that belongs to it, also after an earlier run stopped in between.
-        File::put($folder.'/invitations-public.pem', openssl_pkey_get_details($private)['key']);
+        $public = openssl_pkey_get_details($private)['key'];
+        if (! File::exists($folder.'/invitations-public.pem') || File::get($folder.'/invitations-public.pem') !== $public) {
+            File::put($folder.'/invitations-public.pem', $public);
+        }
     }
 
     /** Whether the console already uses this auth-manager, perhaps at an earlier APP_URL. */

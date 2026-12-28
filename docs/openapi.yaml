@@ -374,6 +374,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '504':
+          description: No answer came from auth-manager. It may have sent the email, and the invitation is listed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /invitations/{id}:
     delete:
       operationId: revokeInvitation
@@ -398,7 +404,13 @@ paths:
         '429':
           $ref: '#/components/responses/TooMany'
         '503':
-          description: auth-manager can't be reached
+          description: auth-manager can't do it now, or this console isn't set up for it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: No answer came from auth-manager. The link may still work.
           content:
             application/json:
               schema:
@@ -1046,6 +1058,8 @@ components:
               expiresAt:
                 type: string
                 format: date-time
+                nullable: true
+                description: Null when no answer came from auth-manager. It may have sent an email with a link that works.
               invitedBy:
                 type: string
                 nullable: true

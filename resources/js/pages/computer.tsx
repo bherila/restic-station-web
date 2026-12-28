@@ -10,7 +10,7 @@ import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
 import { ComputerStatus, Problems, SetStatus } from '../status';
 import { card } from '../styles';
-import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, removeQuestion, scheduleText, withOwner } from '../words';
+import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, removeQuestion, removing, scheduleText, withOwner } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
@@ -89,7 +89,7 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
             {computer.mayDisconnect && computer.state !== 'disconnected' && <Disconnect computer={computer} changed={changed} />}
             {computer.mayRemove && (
                 <AskFirst className="mt-8" action="Remove this computer" yes="Remove for good" no="Keep it" done={() => void navigate('/')}
-                    question={removeQuestion(withOwner(computer.name, computer.owner))} run={() => api('delete', '/computers/{id}/history', { path: { id: computer.id } })} />
+                    byStatus={removing} question={removeQuestion(withOwner(computer.name, computer.owner))} run={() => api('delete', '/computers/{id}/history', { path: { id: computer.id } })} />
             )}
         </>
     );

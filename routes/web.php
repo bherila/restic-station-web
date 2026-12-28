@@ -12,7 +12,8 @@ Route::get('/oauth/redirect', [SignInController::class, 'redirect'])
 Route::get('/oauth/callback', [SignInController::class, 'callback'])
     ->middleware('throttle:20,1,oauth-callback')->name('oauth.callback');
 
-// Every other address is a screen that React draws, or its "not found" page.
+// Every other address is a screen that React draws, or its "not found" page. A file such as
+// favicon.ico is not, or signing in would lead to it when a browser asked for it before.
 Route::view('/{path?}', 'app')
-    ->where('path', '(?!(?:api|auth|build|health|oauth|\.well-known)(?:/|$)).*')
+    ->where('path', '(?!(?:api|auth|build|health|oauth|\.well-known)(?:/|$)|[^/]*\.[^/]*$).*')
     ->middleware('auth')->name('app');

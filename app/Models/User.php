@@ -43,6 +43,12 @@ class User extends Authenticatable
                 Invitations::joined($person);
             }
         });
+        // Someone who is here already may get an address that was invited.
+        static::updated(function (User $person): void {
+            if ($person->wasChanged('email')) {
+                Invitation::where('email', strtolower($person->email))->delete();
+            }
+        });
     }
 
     /** @return HasMany<Computer, $this> */

@@ -193,7 +193,7 @@ try {
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save');
         await page.getByRole('button', { name: 'Stop sharing' }).click();
-        await page.getByRole('button', { name: 'Remove' }).click();
+        await page.getByRole('button', { name: /^Remove / }).click();
         await page.getByRole('button', { name: 'Remove for good' }).waitFor();
         await page.getByLabel('Their email address').fill('kim@example.com');
         await page.getByRole('button', { name: 'Invite', exact: true }).click();

@@ -169,6 +169,11 @@ final class EmbeddedSignInTest extends TestCase
         $this->useSavedSettings();
         $this->artisan('sign-in:install')->assertSuccessful();
 
+        // Signing in goes on where the keys for inviting can't be written.
+        unlink($this->directory.'/keys/invitations-private.pem');
+        symlink('/nowhere/key.pem', $this->directory.'/keys/invitations-private.pem');
+        $this->artisan('sign-in:install')->expectsOutputToContain('keys for inviting people could not be written')->assertSuccessful();
+
         $this->assertSame($before, file_get_contents($this->directory.'/.env'));
         $this->assertSame($key, file_get_contents($this->directory.'/keys/oauth-private.key'));
         $this->assertSame([1, 1], $this->inAuthManager(fn (): array => [SignInUser::query()->count(), PassportClient::query()->count()]));

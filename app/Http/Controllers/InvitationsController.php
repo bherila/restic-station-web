@@ -59,10 +59,11 @@ final readonly class InvitationsController
                 $refused instanceof ApplicationInvitationConflict => 409,
                 $refused instanceof ApplicationInvitationRateLimited => 429,
                 $refused instanceof ApplicationInvitationNotPermitted, $refused instanceof ApplicationInvitationActorNotEligible => 403,
+                Invitations::isLost($refused) => 504,
                 default => 503,
             };
             // Only a reason. The package leaves addresses, links and keys out of it.
-            report_if($status === 503, $refused);
+            report_if($status >= 500, $refused);
             abort($status, $refused->getMessage());
         }
     }

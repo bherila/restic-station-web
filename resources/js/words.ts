@@ -13,6 +13,12 @@ export function platformName(platform: string): string {
     return find(platforms, platform) ?? platform;
 }
 
+export const removing = {
+    403: 'Only a manager can remove it.',
+    404: 'It isn’t here any more. Someone may just have removed it.',
+    409: 'It is connected. Disconnect it first.',
+};
+
 export function removeQuestion(name: string): string {
     return `Remove ${name} and its history here? This can’t be undone. Its backups stay where they are.`;
 }

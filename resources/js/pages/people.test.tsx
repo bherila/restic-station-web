@@ -286,10 +286,38 @@ test('says why someone wasn’t invited, and keeps the address', async () => {
     expect(screen.getByLabelText<HTMLInputElement>('Their email address').value).toBe('sam@example.com');
 });
 
+test('an answer that got lost is shown as such', async () => {
+    await show({ ...forAlex, invitations: [] });
+    change.mockImplementation(() => json({}, 504));
+    people = { ...forAlex, invitations: [{ ...kims, expiresAt: null }] };
+    invite('kim@example.com');
+
+    expect((await screen.findByRole('alert')).textContent).toContain('the email may have gone out or not');
+    await waitFor(() => expect(rows('Invited')[0]).toContain('Nobody knows whether the email went out. If it did, its link works · invited by Alex Rivera'));
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
+    expect(screen.getByText(/They may get one more email/)).toBeTruthy();
+});
+
+test('a link is gone once its invitation ended, and a new address stays', async () => {
+    await show({ ...forAlex, invitations: [kims] });
+    let answer = (_: Response) => {};
+    change.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response);
+    invite('kim@example.com');
+    fireEvent.change(screen.getByLabelText('Their email address'), { target: { value: 'lee@example.com' } });
+    answer(json({ data: { link: 'https://auth.example.com/invitations/x', emailSent: true } }));
+    await screen.findByLabelText('Link for kim@example.com');
+    expect(screen.getByLabelText<HTMLInputElement>('Their email address').value).toBe('lee@example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
+    change.mockImplementationOnce(() => new Response(null, { status: 204 }));
+    fireEvent.click(screen.getByRole('button', { name: 'End it' }));
+    await waitFor(() => expect(screen.queryByLabelText('Link for kim@example.com')).toBeNull());
+});
+
 test('an invitation can be ended, and an expired one says so', async () => {
     await show({ ...forAlex, invitations: [{ ...kims, expiresAt: '2026-01-01T00:00:00Z', invitedBy: null }] });
     expect(rows('Invited')[0]).toMatch(/^kim@example\.comThe link has expiredInvite/);
-    fireEvent.click(screen.getByRole('button', { name: 'End invitation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End invitation for kim@example.com' }));
     people = { ...forAlex, invitations: [] };
     fireEvent.click(screen.getByRole('button', { name: 'End it' }));
 
@@ -306,7 +334,7 @@ test('without invitations set up there is nothing to invite with', async () => {
 test('a manager removes what a deleted account left behind, after a question', async () => {
     await show({ ...forAlex, leftBehind: [{ id: 'x', name: 'old-laptop', lastSeenAt: null }] });
     expect(rows('Computers of deleted accounts')).toEqual(['old-laptopNever reportedRemove']);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Remove / }));
     screen.getByText('Remove old-laptop and its history here? This can’t be undone. Its backups stay where they are.');
     expect(change).not.toHaveBeenCalled();
 

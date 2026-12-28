@@ -8,7 +8,7 @@ import { PagedList } from '../paged-list';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { button, card, field, mainButton } from '../styles';
-import { ago, changeText, dayAndTime, removeQuestion } from '../words';
+import { ago, changeText, dayAndTime, removeQuestion, removing } from '../words';
 
 type Someone = NonNullable<PeopleData['everyone']>[number];
 type Role = { manager: boolean; looksAfter: number[] };
@@ -233,6 +233,7 @@ const inviting = {
     403: 'You can’t invite anyone. Whoever runs the sign-in decides who may.',
     409: 'Someone with this address is here already, or is just being invited.',
     422: 'This isn’t an email address.',
+    504: 'No answer came, so the email may have gone out or not. Invite them again to be sure.',
     503: 'Nobody can be invited now. Try again later. Whoever runs this server finds the reason in its log.',
 };
 
@@ -249,12 +250,14 @@ function Invite({ invitations, changed }: { invitations: NonNullable<PeopleData[
         try {
             const { data } = await api('post', '/invitations', { body: { email: address } });
             setSent({ email: address, ...data });
-            setEmail('');
-            changed();
+            // They may have begun with the next one.
+            setEmail((typed) => (typed.trim() === address ? '' : typed));
         } catch (error) {
             setProblem(`${address}: ${explain(error, inviting)}`);
         } finally {
             setBusy(false);
+            // Also after a failure, which may have left one that nobody is sure about.
+            changed();
         }
     }
 
@@ -289,14 +292,15 @@ function Invite({ invitations, changed }: { invitations: NonNullable<PeopleData[
                         <li key={invitation.id} className={row}>
                             <p className="font-semibold wrap-anywhere">{invitation.email}</p>
                             <p className="text-sm text-ui-fg-muted wrap-anywhere">
-                                {Date.parse(invitation.expiresAt) > Date.now() ? `Hasn’t signed in yet. The link works until ${dayAndTime(invitation.expiresAt)}` : 'The link has expired'}
+                                {invitationText(invitation.expiresAt)}
                                 {invitation.invitedBy && ` · invited by ${invitation.invitedBy}`}
                             </p>
                             <div className="mt-3 flex flex-wrap items-start gap-3">
                                 <button type="button" className={button} aria-label={`Invite ${invitation.email} again`} aria-disabled={busy}
                                     onClick={() => { if (!busy) { void invite(invitation.email); } }}>Invite again</button>
-                                <AskFirst action="End invitation" yes="End it" no="Keep it" done={changed}
-                                    question={`End the invitation for ${invitation.email}? The link stops working.`}
+                                <AskFirst action="End invitation" label={`End invitation for ${invitation.email}`} yes="End it" no="Keep it"
+                                    done={() => { setSent((last) => (last?.email.toLowerCase() === invitation.email ? null : last)); changed(); }}
+                                    question={`End the invitation for ${invitation.email}? The link stops working.${invitation.expiresAt === null ? ' They may get one more email, with a link that doesn’t work either.' : ''}`}
                                     run={() => api('delete', '/invitations/{id}', { path: { id: invitation.id } })}
                                     byStatus={{ 404: 'It has ended already.', 409: 'They have accepted it, and can sign in now.' }} />
                             </div>
@@ -306,6 +310,14 @@ function Invite({ invitations, changed }: { invitations: NonNullable<PeopleData[
             )}
         </>
     );
+}
+
+function invitationText(expiresAt: string | null): string {
+    if (expiresAt === null) {
+        return 'Nobody knows whether the email went out. If it did, its link works';
+    }
+
+    return Date.parse(expiresAt) > Date.now() ? `Hasn’t signed in yet. The link works until ${dayAndTime(expiresAt)}` : 'The link has expired';
 }
 
 function LeftBehind({ computers, changed }: { computers: PeopleData['leftBehind']; changed: () => void }) {
@@ -318,7 +330,7 @@ function LeftBehind({ computers, changed }: { computers: PeopleData['leftBehind'
                     <li key={id} className={row}>
                         <p className="font-semibold wrap-anywhere">{name}</p>
                         <p className="text-sm text-ui-fg-muted">{lastSeenAt === null ? 'Never reported' : `Last report ${ago(lastSeenAt)}`}</p>
-                        <AskFirst className="mt-3" action="Remove" yes="Remove for good" no="Keep it" done={changed} question={removeQuestion(name)}
+                        <AskFirst className="mt-3" action="Remove" label={`Remove ${name}`} byStatus={removing} yes="Remove for good" no="Keep it" done={changed} question={removeQuestion(name)}
                             run={() => api('delete', '/computers/{id}/history', { path: { id } })} />
                     </li>
                 ))}

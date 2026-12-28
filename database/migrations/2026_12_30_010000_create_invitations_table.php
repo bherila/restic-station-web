@@ -10,8 +10,8 @@ return new class extends Migration
     {
         Schema::create('invitations', function (Blueprint $table): void {
             $table->id();
-            // auth-manager's own number for it.
-            $table->unsignedBigInteger('invitation_id');
+            // auth-manager's own number for it. Null while nobody knows whether it made one.
+            $table->unsignedBigInteger('invitation_id')->nullable();
             $table->string('email')->unique();
             $table->foreignId('invited_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('expires_at')->index();

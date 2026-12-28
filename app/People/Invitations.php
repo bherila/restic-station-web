@@ -13,6 +13,8 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Closure;
 use Illuminate\Support\Facades\Cache;
+use InvalidArgumentException;
+use SensitiveParameter;
 
 /**
  * Asks auth-manager to let someone new in. It sends the email and checks who accepts. Here we only
@@ -35,7 +37,7 @@ final readonly class Invitations
      *
      * @throws RoleRefused|ApplicationInvitationException
      */
-    public function send(User $by, string $email): IssuedInvitation
+    public function send(User $by, #[SensitiveParameter] string $email): IssuedInvitation
     {
         $email = strtolower($email);
         if (User::whereRaw('lower(email) = ?', [$email])->exists()) {
@@ -43,11 +45,34 @@ final readonly class Invitations
         }
 
         return $this->alone($email, function () use ($by, $email): IssuedInvitation {
-            $issued = $this->provider->create((string) $by->oauth_subject, $email);
-            Invitation::upsert([['email' => $email, 'invitation_id' => $issued->id, 'invited_by' => $by->id, 'expires_at' => $issued->expiresAt]], ['email']);
-
-            return $issued;
+            // Written down before asking. auth-manager may make the invitation and send the email even
+            // when its answer never arrives, and then the one that was known no longer counts.
+            $before = Invitation::firstWhere('email', $email);
+            $invitation = Invitation::updateOrCreate(['email' => $email], ['invitation_id' => null, 'invited_by' => $by->id, 'expires_at' => now()->addDays(30)]);
+            try {
+                return $this->create($by, $invitation);
+            } catch (ApplicationInvitationException|InvalidArgumentException $refused) {
+                if ($refused instanceof InvalidArgumentException || ! self::isLost($refused)) {
+                    $before === null ? $invitation->delete() : $invitation->update($before->only(['invitation_id', 'invited_by', 'expires_at']));
+                }
+                throw $refused;
+            }
         });
+    }
+
+    /** Whether auth-manager may have done what it was asked, without us hearing about it. */
+    public static function isLost(ApplicationInvitationException $problem): bool
+    {
+        return in_array($problem->error, [ApplicationInvitationError::Unavailable, ApplicationInvitationError::InvalidResponse], true);
+    }
+
+    /** @throws ApplicationInvitationException */
+    private function create(User $by, Invitation $invitation): IssuedInvitation
+    {
+        $issued = $this->provider->create((string) $by->oauth_subject, $invitation->email);
+        $invitation->update(['invitation_id' => $issued->id, 'expires_at' => $issued->expiresAt]);
+
+        return $issued;
     }
 
     /** @throws RoleRefused|ApplicationInvitationException */
@@ -58,6 +83,10 @@ final readonly class Invitations
             $invitation = $invitation->fresh();
             if ($invitation === null) {
                 return;
+            }
+            if ($invitation->invitation_id === null) {
+                // Only a new one tells us which to end, and it ends any that was made before.
+                $this->create($by, $invitation);
             }
             try {
                 $this->provider->revoke((string) $by->oauth_subject, $invitation->invitation_id);
@@ -85,7 +114,7 @@ final readonly class Invitations
      *
      * @throws RoleRefused
      */
-    private function alone(string $email, Closure $do): mixed
+    private function alone(#[SensitiveParameter] string $email, Closure $do): mixed
     {
         // Longer than asking auth-manager takes.
         $lock = Cache::lock('invitation:'.hash('sha256', $email), 60);

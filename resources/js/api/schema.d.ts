@@ -553,8 +553,11 @@ export interface components {
             invitations: {
                 id: number;
                 email: string;
-                /** Format: date-time */
-                expiresAt: string;
+                /**
+                 * Format: date-time
+                 * @description Null when no answer came from auth-manager. It may have sent an email with a link that works.
+                 */
+                expiresAt: string | null;
                 invitedBy: string | null;
             }[] | null;
             /** @description Computers of deleted accounts. Only managers get them, and can only remove them. */
@@ -1075,6 +1078,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description No answer came from auth-manager. It may have sent the email, and the invitation is listed. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     revokeInvitation: {
@@ -1108,8 +1120,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooMany"];
-            /** @description auth-manager can't be reached */
+            /** @description auth-manager can't do it now, or this console isn't set up for it */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No answer came from auth-manager. The link may still work. */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
