@@ -7,6 +7,7 @@ use App\Models\Run;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
@@ -126,6 +127,61 @@ final class ComputerDetailsTest extends TestCase
         $this->getJson('/api/v1/computers/'.$this->computer->id.'?dayStarts='.implode(',', [...range(0, 12), 9999999999]))->assertOk();
     }
 
+    public function test_the_list_has_the_same_days_and_never_mixes_computers(): void
+    {
+        $this->report([['startedAt' => '2026-03-11T01:00:00Z', 'status' => 'failed'], ['startedAt' => '2026-03-14T01:00:00Z', 'status' => 'failed'], ['startedAt' => '2026-03-13T01:00:00Z']]);
+        // The same set on other computers, as after copying a configuration: one that isn't heard any more, and somebody else's.
+        $sets = $this->computer->refresh()->sets;
+        $silent = Computer::factory()->for($this->computer->user)->create(['name' => 'zzz', 'sets' => $sets, 'last_seen_at' => '2026-03-12T12:00:00Z']);
+        $foreign = Computer::factory()->create(['sets' => $sets, 'last_seen_at' => now()]);
+        foreach ([[$silent, '2026-03-11 01:00:00'], [$foreign, '2026-03-10 01:00:00'], [$foreign, '2026-03-14 01:00:00']] as $number => [$computer, $time]) {
+            Run::create([...$this->computer->runs()->firstOrFail()->makeHidden('id')->getAttributes(), 'id' => 1000 + $number, 'run_id' => "other-$number",
+                'computer_id' => $computer->id, 'status' => 'success', 'started_at' => $time, 'listed_at' => $time]);
+        }
+
+        $answer = $this->list($this->dayStarts('UTC'))->assertJsonCount(2, 'data');
+        $this->assertSame([...array_fill(0, 9, 'none'), 'not_good', 'none', 'good', 'not_good', 'none'], $answer->json('data.0.sets.0.days'));
+        $this->assertSame([...array_fill(0, 9, 'none'), 'good', 'unknown', 'unknown', 'unknown', 'unknown'], $answer->json('data.1.sets.0.days'));
+        $this->assertSame($this->days(), $answer->json('data.0.sets.0.days'));
+        // In Auckland the 16th has begun.
+        $this->assertSame([10], array_keys($this->list($this->dayStarts('Pacific/Auckland'))->json('data.0.sets.0.days'), 'good'));
+    }
+
+    public function test_the_list_asks_the_database_as_often_for_many_computers_as_for_one(): void
+    {
+        $this->report([[]]);
+        $count = function (): int {
+            $this->computer->load('user');
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->list($this->dayStarts('UTC'));
+
+            $queries = array_column(DB::getQueryLog(), 'query');
+            foreach (preg_grep('/\bruns\b/', $queries) as $query) {
+                $this->assertMatchesRegularExpression('/ where .*computer_id. in \(/', $query, 'It must not read what other people\'s computers did.');
+            }
+
+            return count($queries);
+        };
+        $one = $count();
+        Computer::factory()->count(5)->for($this->computer->user)->create(['sets' => $this->computer->refresh()->sets, 'last_seen_at' => now()]);
+
+        $this->assertSame($one, $count());
+    }
+
+    public function test_the_list_has_days_only_when_asked_and_checks_them(): void
+    {
+        $this->report([[]]);
+        $this->actingAs($this->computer->user);
+
+        $answer = $this->getJson('/api/v1/computers')->assertOk();
+        $this->assertDescribed($answer, 'get', '/api/v1/computers');
+        $this->assertArrayNotHasKey('days', $answer->json('data.0.sets.0'));
+        foreach (['', '1,2', implode(',', range(13, 0))] as $wrong) {
+            $this->assertDescribed($this->getJson('/api/v1/computers?dayStarts='.$wrong)->assertUnprocessable(), 'get', '/api/v1/computers');
+        }
+    }
+
     public function test_silence_is_not_the_same_as_no_backup(): void
     {
         $this->report([['startedAt' => '2026-03-15T01:00:00Z']]);
@@ -205,6 +261,17 @@ final class ComputerDetailsTest extends TestCase
         $this->assertSame([13], array_keys($this->days(), 'good'));
         $this->details()->assertJsonPath('data.sets.0.destinations.0.last.status', 'failed')
             ->assertJsonPath('data.sets.0.destinations.0.lastGoodAt', '2036-01-01T00:00:00Z');
+    }
+
+    /** @param list<int> $dayStarts */
+    private function list(array $dayStarts): TestResponse
+    {
+        $answer = $this->withoutToken()->actingAs($this->computer->user)->getJson('/api/v1/computers?dayStarts='.implode(',', $dayStarts))->assertOk();
+        $this->assertDescribed($answer, 'get', '/api/v1/computers');
+        app(Request::class)->cookies->set('session', 'x');
+        $this->assertRequestDescribed('get', '/api/v1/computers');
+
+        return $answer;
     }
 
     private function details(string $timeZone = 'UTC'): TestResponse

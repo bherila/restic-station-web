@@ -108,6 +108,7 @@ try {
                 name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
                     id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
+                    days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
             }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
@@ -163,6 +164,14 @@ try {
         // The four kinds of day differ in height, not only in colour.
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
+
+        // Someone can make the text twice as large.
+        for (const [address, text] of [['/', 'Last 14 days'], ['/computers/one', 'Recent activity']]) {
+            await page.goto('https://console.example.test' + address);
+            await page.getByText(text).first().waitFor();
+            await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, address);
+        }
 
         // Every screen in both themes, and paper is always light.
         for (const colorScheme of ['light', 'dark']) {

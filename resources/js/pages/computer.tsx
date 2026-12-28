@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { type Activity, api, type Computer, type ComputerDetails } from '../api/client';
+import { Days, DaysLegend } from '../days';
 import { LoadProblem } from '../load-problem';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
@@ -13,7 +14,6 @@ import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, schedul
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
-type DayState = Details['days'][number];
 
 type Loaded = ComputerDetails & { runs: Activity[]; starts: number[] };
 
@@ -65,7 +65,10 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
                     <ul className="mt-3 flex flex-col gap-4" role="list" aria-label="Backup sets">
                         {computer.sets.map((set, index) => <SetCard key={set.id} computer={computer} set={set} details={sets[index]!} starts={starts} />)}
                     </ul>
-                    <Legend />
+                    <div className="mt-3 text-sm text-ui-fg-muted">
+                        <DaysLegend />
+                        <p className="mt-1">Schedules are in the computer’s time zone. All other times are in yours.</p>
+                    </div>
                 </>
             )}
 
@@ -108,43 +111,6 @@ function SetCard({ computer, set, details, starts }: { computer: Computer; set: 
                 {details.destinations.map((destination) => <DestinationRow key={destination.id} destination={destination} />)}
             </ul>
         </li>
-    );
-}
-
-/** They differ by shape, not only by colour. The border shows where a system replaces all colours. */
-const dayStates: Record<DayState, { text: string; shape: string }> = {
-    good: { text: 'backed up', shape: 'h-6 border border-transparent bg-ui-ok' },
-    not_good: { text: 'didn’t go well', shape: 'h-3 border border-transparent bg-ui-alert' },
-    none: { text: 'no backup', shape: 'h-1 border border-transparent bg-ui-fg-muted' },
-    unknown: { text: 'not heard from', shape: 'h-5 border border-dashed border-ui-fg-muted' },
-};
-const states = Object.keys(dayStates) as DayState[];
-
-function Bar({ state, title }: { state: DayState; title?: string }) {
-    return <span title={title} className={`inline-block w-2.5 rounded-xs ${dayStates[state].shape}`} />;
-}
-
-function Days({ days, starts }: { days: DayState[]; starts: number[] }) {
-    const names = starts.map((start) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(start * 1000));
-    const counts = states.map((state) => ({ state, on: names.filter((_, index) => days[index] === state) })).filter(({ on }) => on.length > 0)
-        .map(({ state, on }) => `${on.length} ${dayStates[state].text}${state === 'not_good' ? ` (${on.join(', ')})` : ''}`);
-
-    return (
-        <span role="img" aria-label={`Last 14 days: ${counts.join(', ')}`} className="flex h-6 items-end gap-1">
-            {days.map((state, index) => <Bar key={index} state={state} title={`${names[index]}: ${dayStates[state].text}`} />)}
-        </span>
-    );
-}
-
-function Legend() {
-    return (
-        <div className="mt-3 text-sm text-ui-fg-muted">
-            <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>Last 14 days, today on the right:</span>
-                {states.map((state) => <span key={state} className="flex items-center gap-2"><Bar state={state} /> {dayStates[state].text}</span>)}
-            </p>
-            <p className="mt-1">Schedules are in the computer’s time zone. All other times are in yours.</p>
-        </div>
     );
 }
 

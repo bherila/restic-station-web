@@ -136,6 +136,11 @@ Screens name a colour by what it is for, such as `bg-card` or `text-ui-alert`. T
 are in `bwh-ui` and `resources/css/app.css`, so a new screen needs nothing more. Tailwind's own colours,
 such as `bg-white`, are switched off.
 
+## The list of computers
+
+Each backup set shows how it is doing now and how its last 14 days went, by the same rules as on the page of
+one computer.
+
 ## The page of one computer
 
 Each name under **Computers** leads to a page with that computer's backup sets: the schedule, when the next

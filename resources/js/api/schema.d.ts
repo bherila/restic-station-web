@@ -191,6 +191,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
+         *     1970. The browser knows, and the server doesn't need to know the browser's time zone.
+         */
+        DayStarts: number[];
+        /**
+         * @description One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
+         *     others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
+         *     enough from the computer to rule one out.
+         *
+         *     A `Computer` has it only in the list of all computers, and only when `dayStarts` was sent.
+         */
+        Days: ("good" | "not_good" | "none" | "unknown")[];
         Activity: {
             id: number;
             computer: {
@@ -296,6 +309,7 @@ export interface components {
                     lastSuccessAt: string | null;
                 }[];
                 lastBackup: components["schemas"]["LastRun"];
+                days?: components["schemas"]["Days"];
             }[];
         };
         ComputerDetails: {
@@ -315,12 +329,7 @@ export interface components {
                  * @description When the computer said that the next backup is due. Null when it didn't.
                  */
                 nextDue: string | null;
-                /**
-                 * @description One for each of `dayStarts`. `good` had a backup that ended in `success`, `not_good` only
-                 *     others. `none` had no backup. `unknown` had none that the server knows of, but it hasn't heard
-                 *     enough from the computer to rule one out.
-                 */
-                days: ("good" | "not_good" | "none" | "unknown")[];
+                days: components["schemas"]["Days"];
                 destinations: {
                     /** Format: uuid */
                     id: string;
@@ -484,7 +493,10 @@ export interface operations {
     };
     listComputers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Without it, the answer has no `days`. */
+                dayStarts?: components["schemas"]["DayStarts"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -503,16 +515,13 @@ export interface operations {
                 };
             };
             401: components["responses"]["SignedOut"];
+            422: components["responses"]["Invalid"];
         };
     };
     getComputer: {
         parameters: {
             query: {
-                /**
-                 * @description When the last 14 days began for whoever looks, the earliest first and today last, in seconds since
-                 *     1970. The browser knows, and the server doesn't need to know the browser's time zone.
-                 */
-                dayStarts: number[];
+                dayStarts: components["schemas"]["DayStarts"];
             };
             header?: never;
             path: {
