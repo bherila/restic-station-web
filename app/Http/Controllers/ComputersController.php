@@ -93,6 +93,7 @@ final class ComputersController
             'connectedAt' => $computer->created_at->toIso8601ZuluString(),
             'partialConfiguration' => (bool) $computer->partial_configuration,
             'moreRuns' => (bool) $computer->more_runs,
+            'overdueKnown' => Overdue::canJudge($computer),
             'lastSeenAt' => $computer->last_seen_at?->toIso8601ZuluString(),
             'needsAttention' => (bool) $computer->needs_attention,
             'sets' => array_map(fn (array $set): array => [

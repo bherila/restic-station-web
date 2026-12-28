@@ -289,6 +289,11 @@ export interface components {
             partialConfiguration: boolean;
             /** @description Newer runs are still arriving. The last backup is historical only. */
             moreRuns: boolean;
+            /**
+             * @description Whether its last report says enough to tell what is overdue. Otherwise nothing newly overdue is
+             *     listed: its clock is wrong, it didn't say when it reports next, or something is missing or still arriving.
+             */
+            overdueKnown: boolean;
             /** Format: date-time */
             lastSeenAt: string | null;
             /** @description What the computer itself said at its last check-in. It can be true when every set is fine. */

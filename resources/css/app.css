@@ -37,6 +37,11 @@
         --control: #7c7c84;
     }
 
+    /* Room for the line below when the keyboard scrolls to something at the edge of the window. */
+    a, button, input, select {
+        scroll-margin-block: 0.5rem;
+    }
+
     /* Beside the control, because the browser's own line hardly shows on a dark button. */
     :focus-visible {
         outline: 2px solid var(--ui-fg);

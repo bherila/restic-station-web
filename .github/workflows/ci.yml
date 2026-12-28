@@ -41,6 +41,12 @@ jobs:
       - name: Check
         run: composer check
 
+      # The version of the browser comes from the playwright package.
+      - name: Check the layout in a browser
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm run test:layout
+
   mariadb:
     name: tests on MariaDB
     runs-on: ubuntu-24.04-arm

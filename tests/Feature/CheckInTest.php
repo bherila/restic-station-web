@@ -50,6 +50,7 @@ final class CheckInTest extends TestCase
             'version' => '0.1.7',
             'state' => 'connected',
             'moreRuns' => false,
+            'overdueKnown' => true,
             'partialConfiguration' => false,
             'silentAfterDays' => null,
             'connectedAt' => '2026-03-01T12:00:00Z',
@@ -193,6 +194,54 @@ final class CheckInTest extends TestCase
 
         $this->assertEqualsCanonicalizing(['success', 'failed'],
             array_map(fn (array $computer): string => $computer['sets'][0]['lastBackup']['status'], $this->asOwner()->getJson('/api/v1/computers')->json('data')));
+    }
+
+    public function test_a_report_from_the_middle_of_a_history_takes_nothing_over(): void
+    {
+        $this->checkIn(['runs' => [self::backup(['id' => 'first']), self::backup(['id' => 'second']), self::backup(['id' => 'third'])]]);
+        $this->connectAgain();
+
+        $this->checkIn(['runs' => [self::backup(['id' => 'second'])], 'moreRuns' => true])->assertNoContent();
+
+        $this->assertSame(3, $this->computer->runs()->count());
+    }
+
+    public function test_a_history_begins_with_what_arrived_first(): void
+    {
+        // Their ids and times say otherwise.
+        $history = [self::backup(['id' => 'b']), self::backup(['id' => 'c', 'startedAt' => '2026-03-01T08:00:00Z']), self::backup(['id' => 'a', 'startedAt' => '2026-03-01T07:00:00Z'])];
+        $this->checkIn(['runs' => $history]);
+        $this->connectAgain();
+
+        $this->checkIn(['runs' => array_slice($history, 0, 2), 'moreRuns' => true])->assertNoContent();
+
+        $this->assertModelMissing($this->computer);
+    }
+
+    public function test_only_the_first_runs_of_a_computer_tell_who_it_is(): void
+    {
+        $history = [self::backup(['id' => 'first']), self::backup(['id' => 'second'])];
+        $this->checkIn(['runs' => $history]);
+        $this->connectAgain();
+
+        $this->checkIn(['runs' => [self::backup(['id' => 'other'])]])->assertNoContent();
+        $this->checkIn(['runs' => $history])->assertNoContent();
+
+        $this->assertSame(2, $this->computer->runs()->count());
+    }
+
+    public function test_time_without_contact_does_not_make_anything_overdue_after_connecting_again(): void
+    {
+        $due = fn (array $runs): array => ['sets' => [[...self::report()['sets'][0], 'nextDue' => '2026-03-01T11:00:00Z']], 'sentAt' => now()->toIso8601ZuluString(), 'runs' => $runs];
+        $this->checkIn($due([self::backup()]))->assertNoContent();
+        $this->travel(10)->hours();
+        $again = $this->connectAgain();
+
+        $this->checkIn($due([]))->assertNoContent();
+        $this->checkIn($due([self::backup()]))->assertNoContent();
+
+        $this->assertModelMissing($this->computer);
+        $this->assertSame([false], array_column($again->refresh()->work, 'late'));
     }
 
     public function test_what_was_overdue_still_is_after_connecting_again(): void
@@ -352,6 +401,15 @@ final class CheckInTest extends TestCase
     {
         $this->checkIn(['runs' => [self::backup(['id' => 'RunA']), self::backup(['id' => 'runa'])]]);
         $this->assertDatabaseCount('runs', 2);
+    }
+
+    public function test_it_says_when_nobody_can_tell_what_is_overdue(): void
+    {
+        foreach ([[], ['sentAt' => '2026-03-01T12:11:00Z'], ['nextContactInSeconds' => null], ['moreRuns' => true], ['partialConfiguration' => true]] as $number => $report) {
+            $this->checkIn($report)->assertNoContent();
+            $answer = $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.overdueKnown', $number === 0);
+            $this->assertDescribed($answer, 'get', '/api/v1/computers');
+        }
     }
 
     public function test_a_wrong_clock_does_not_change_when_we_expect_the_next_check_in(): void

@@ -1,4 +1,4 @@
-// After pnpm build, run with Node and Playwright (Chromium) available.
+// After pnpm build, run with pnpm test:layout. It needs Playwright's Chromium, or another one in CHROMIUM_PATH.
 // Uses the compiled app against synthetic fixtures, with no network or real console.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -162,6 +162,11 @@ try {
         await page.getByRole('link', { name: 'All activity of this computer' }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        // Side by side they would read as one, on a wide screen too.
+        await page.setViewportSize({ width: 1280, height: 740 });
+        const bottom = await page.getByRole('link', { name: 'All activity of this computer' }).evaluate((link) => link.getBoundingClientRect().bottom);
+        assert.ok(await page.getByRole('button', { name: 'Disconnect this computer' }).evaluate((button) => button.getBoundingClientRect().top) >= bottom + 16);
+        await page.setViewportSize({ width, height: 740 });
         // The four kinds of day differ in height, not only in colour.
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
@@ -192,6 +197,11 @@ try {
                     if (body) break;
                     // The first link of all has a frame of its own.
                     if (controls.push(control) > 1) assert.ok(shown, `${colorScheme} ${address}: ${control}`);
+                    // The line around it is in the window too, after the keyboard has scrolled there.
+                    assert.ok(await page.evaluate(() => {
+                        const { top, bottom } = document.activeElement.getBoundingClientRect();
+                        return top >= 4 && bottom <= innerHeight - 4;
+                    }), `${colorScheme} ${address}: ${control} is at the edge`);
                     assert.ok(controls.length < 60);
                 }
                 assert.ok(controls.length > 4, controls.join());

@@ -24,7 +24,7 @@ const details: Details = {
     destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
-    id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false, silentAfterDays: null,
+    id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
     sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };

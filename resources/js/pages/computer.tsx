@@ -78,7 +78,7 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
                     <ul className={`mt-3 ${card} py-2`} role="list" aria-label="Recent activity">
                         {runs.map((run) => <RunRow key={run.id} run={run} computer={false} />)}
                     </ul>
-                    <a className={`mt-2 ${link}`} href={`/activity?computer=${computer.id}`}>All activity of this computer</a>
+                    <p className="mt-2"><a className={link} href={`/activity?computer=${computer.id}`}>All activity of this computer</a></p>
                 </>
             )}
 

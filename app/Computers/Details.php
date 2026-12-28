@@ -5,6 +5,7 @@ namespace App\Computers;
 use App\Models\Computer;
 use App\Models\Run;
 use Illuminate\Database\Eloquent\Builder;
+use stdClass;
 
 /** What the page of one computer shows about its backup sets, beyond the list of all computers. */
 final class Details
@@ -34,9 +35,9 @@ final class Details
                         'label' => $destination['label'],
                         'primary' => $destination['primary'],
                         'reachable' => $destination['reachable'] ?? null,
-                        'last' => ($last["$kind $where"] ?? null)?->summary(),
-                        'lastGoodAt' => ($good["$kind $where"] ?? null)?->summary()['startedAt'],
-                        'lastCheck' => ($last["check $where"] ?? null)?->summary(),
+                        'last' => self::summary($last["$kind $where"] ?? null),
+                        'lastGoodAt' => self::summary($good["$kind $where"] ?? null)['startedAt'] ?? null,
+                        'lastCheck' => self::summary($last["check $where"] ?? null),
                     ];
                 }, $set['destinations']),
             ];
@@ -47,12 +48,23 @@ final class Details
      * The last ones that arrived, as everywhere: a clock that was once ahead must not hide what came after.
      *
      * @param  Builder<Run>  $runs
-     * @return array<string, Run> by kind, set id and destination id
+     * @return array<string, stdClass> by kind, set id and destination id. A computer can have 10,000 destinations, and as many models don't fit into memory.
      */
     private static function last(Builder $runs): array
     {
         $ids = $runs->selectRaw('max(id)')->whereIn('kind', ['backup', 'copy', 'check'])->groupBy('kind', 'set_id', 'destination_id');
 
-        return Run::whereIn('id', $ids)->get()->keyBy(fn (Run $run): string => "$run->kind $run->set_id $run->destination_id")->all();
+        $last = [];
+        foreach (Run::whereIn('id', $ids)->toBase()->select('kind', 'set_id', 'destination_id', 'status', 'started_at', 'problem')->cursor() as $run) {
+            $last["$run->kind $run->set_id $run->destination_id"] = (object) ['status' => $run->status, 'started_at' => $run->started_at, 'problem' => $run->problem];
+        }
+
+        return $last;
+    }
+
+    /** @return ?array{status: string, startedAt: string, problem: ?string} */
+    private static function summary(?stdClass $run): ?array
+    {
+        return $run === null ? null : (new Run)->newFromBuilder($run)->summary();
     }
 }

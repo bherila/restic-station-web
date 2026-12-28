@@ -43,4 +43,4 @@ and settings out of code, tests, docs and commit messages.
 
 ## Before you push
 
-Run `composer check`. TypeScript stays on version 5 because `openapi-typescript` needs it.
+Run `composer check`, and `pnpm run test:layout` after a build when a screen changed. TypeScript stays on version 5 because `openapi-typescript` needs it.

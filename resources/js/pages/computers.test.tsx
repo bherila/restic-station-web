@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 const laptop: Computer = {
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false,
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964ff', name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false,
     silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
@@ -151,6 +151,34 @@ test.each(['connected', 'silent', 'disconnected'] as const)('only a computer tha
 
     const status = screen.getByText('Documents').nextElementSibling!;
     expect([status.querySelector('svg') !== null, status.textContent!.includes('Backing up now')]).toEqual(Array(2).fill(state === 'connected'));
+});
+
+test('a good backup gets no check mark when a missing one would go unnoticed', async () => {
+    const overdue = /Whether backups are overdue can’t be told now/;
+    await showComputers({ ...laptop, overdueKnown: false, sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(9000), problem: null } })] });
+    expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
+    expect(screen.getByText(overdue)).toBeTruthy();
+    cleanup();
+
+    // These say why themselves.
+    for (const changes of [{ moreRuns: true }, { partialConfiguration: true }, { state: 'silent' as const }]) {
+        await showComputers({ ...laptop, overdueKnown: false, ...changes });
+        expect(screen.queryByText(overdue)).toBeNull();
+        cleanup();
+    }
+});
+
+test('a computer without backup sets says so, once it has reported', async () => {
+    const none = 'It reported no backup sets.';
+    await showComputers(laptop);
+    expect(screen.getByText(none)).toBeTruthy();
+    cleanup();
+
+    for (const changes of [{ sets: [set({})] }, { state: 'new' as const, lastSeenAt: null }, { partialConfiguration: true }]) {
+        await showComputers({ ...laptop, ...changes });
+        expect(screen.queryByText(none)).toBeNull();
+        cleanup();
+    }
 });
 
 test('the page refreshes itself, and a failure replaces what it showed', async () => {

@@ -64,6 +64,7 @@ function ComputerCard({ computer, starts }: { computer: Computer; starts: number
             </h3>
             <p className="text-sm text-ui-fg-muted">{platformName(computer.platform)} · Restic Station {computer.version}</p>
             <ComputerStatus computer={computer} />
+            {computer.sets.length === 0 && computer.lastSeenAt !== null && !computer.partialConfiguration && <p className="mt-3">It reported no backup sets.</p>}
             <ul className="mt-3 flex flex-col gap-2" role="list">
                 {computer.sets.map((set) => (
                     <li key={set.id} className="grid items-center gap-x-6 gap-y-1 border-t border-ui-line pt-2 md:grid-cols-[1fr_1fr_auto]">
