@@ -5,10 +5,15 @@ namespace Tests\Feature;
 use App\Models\Computer;
 use App\Models\User;
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Http\Middleware\EnsureCredentialVersion;
+use BWH\AuthManager\Http\Middleware\RequireRecentPasskeyAuthentication;
+use BWH\AuthManager\Models\IdentityMerge;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User as SignInUser;
+use BWH\AuthManager\Services\IdentityMerges;
 use BWH\AuthManager\Services\IdentityRetirement;
 use BWH\AuthManager\Services\IdentityTombstonePurger;
+use BWH\AuthManager\Services\ProviderAdministrators;
 use Closure;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Http\Kernel;
@@ -158,6 +163,33 @@ final class EmbeddedSignInTest extends TestCase
         // It heard back, so it may forget the person as well.
         $this->inAuthManager(fn () => app(IdentityTombstonePurger::class)->purgeEligible());
         $this->assertSame(0, $this->inAuthManager(fn () => SignInUser::withTrashed()->count()));
+    }
+
+    public function test_someone_whose_two_accounts_are_merged_at_auth_manager_keeps_their_computers(): void
+    {
+        $this->install()->assertSuccessful();
+        $this->signInAsFirstManager();
+        [$old, $kept] = $this->inAuthManager(fn () => SignInUser::factory()->count(2)->create(['user_role' => 'user'])->all());
+        $person = tap(User::factory()->make()->forceFill(['oauth_provider' => 'auth-manager', 'oauth_subject' => $old->providerSubject()]))->save();
+        $computer = Computer::factory()->for($person)->create();
+
+        $this->inAuthManager(function () use ($old, $kept): void {
+            $manager = SignInUser::query()->where('email', 'alex@example.com')->sole();
+            $request = Request::create('/');
+            $request->setLaravelSession($session = $this->app['session']->driver('array'));
+            $session->put([
+                EnsureCredentialVersion::SESSION_KEY => (int) $manager->credential_version,
+                RequireRecentPasskeyAuthentication::SESSION_KEY => ['user_id' => (string) $manager->id, 'authenticated_at' => now()->timestamp],
+            ]);
+            $revisions = app(ProviderAdministrators::class);
+            app(IdentityMerges::class)->merge($request, $manager, $kept, $old, $revisions->revision($kept->fresh()), $revisions->revision($old->fresh()));
+        });
+        $this->artisan('bherila-auth:consume-identity-merges')->assertSuccessful();
+
+        $this->assertSame($kept->providerSubject(), $person->refresh()->oauth_subject);
+        $this->assertTrue($computer->refresh()->user->is($person));
+        $this->assertNull($computer->disconnected_at);
+        $this->assertNotNull($this->inAuthManager(fn () => IdentityMerge::query()->sole()->clients()->sole()->acknowledged_at));
     }
 
     public function test_running_the_command_again_changes_nothing(): void
