@@ -2,6 +2,7 @@
 
 namespace App\Alerts;
 
+use App\Computers\Overdue;
 use App\Models\Alert;
 use App\Models\Computer;
 use App\Models\Run;
@@ -91,8 +92,8 @@ final class Scan
                     $evidence = $work[$kind.' '.implode(' ', $where)] ?? null;
                     $previous = $known->get((new Finding($late, null, ...$where))->key());
                     $wrong = match (true) {
-                        $evidence === null || $computer->state() !== 'connected' => null,
-                        $evidence['late'] => true,
+                        $evidence === null || $computer->state() !== 'connected' || ! Overdue::canJudge($computer) => null,
+                        $evidence['late'] && ! $set['running'] => true,
                         $previous !== null && ($evidence['successId'] ?? 0) > ($previous->success_id ?? 0) => false,
                         default => null,
                     };

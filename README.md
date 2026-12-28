@@ -197,6 +197,12 @@ Missing schedules, partial reports, pending history and clocks more than ten min
 new overdue alerts. The server cannot infer that an older computer has missed its first backup if it
 reports neither a due time nor a first-backup warning.
 
+Once a backup or copy counts as overdue, the Computers page shows it until it succeeds or nothing is due any
+more. A failed attempt moves a backup's due time, and then the page shows the failure instead. A gap in
+contact or one of those reports doesn't end it. The mark is left out while the backup set is running, and
+while the computer is silent, which the page shows instead. Someone who isn't told yet, for example because
+they turn these emails on later, gets the email at the next full report.
+
 On the server:
 
 1. Set the `MAIL_` settings in `.env`, then use **Send a test email** under **Alerts**. With
