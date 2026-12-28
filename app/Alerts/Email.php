@@ -30,7 +30,9 @@ final class Email
     public function tell(User $person): bool
     {
         $news = Alert::with('computer')->whereRelation('computer', 'user_id', $person->id)
-            ->where(fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->orderBy('id')->get();
+            ->where(fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->orderBy('id')->get()
+            // It may just have been connected again, and be a new one now.
+            ->filter(fn (Alert $alert): bool => $alert->computer !== null);
         if ($news->isEmpty()) {
             $this->works($person);
 

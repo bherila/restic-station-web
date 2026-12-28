@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Alerts\Email;
 use App\Mail\AlertsMail;
 use App\Models\Alert;
 use App\Models\Computer;
@@ -10,6 +11,7 @@ use App\Models\Run;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -187,6 +189,29 @@ final class LostAccessTest extends TestCase
 
         Mail::assertSent(AlertsMail::class, 1);
         $this->assertSame([], $this->asked);
+    }
+
+    public function test_a_computer_that_goes_while_its_email_is_written_is_no_problem(): void
+    {
+        $this->problem();
+        $this->problem($other = Computer::factory()->for($this->person)->create(['name' => 'other-laptop']));
+        $this->artisan('alerts:send')->assertSuccessful();
+        Alert::query()->update(['mailed_at' => null]);
+        $gone = false;
+        DB::listen(function (QueryExecuted $query) use (&$gone): void {
+            // For example because it was connected again, and goes on as a new one.
+            if (! $gone && preg_match('/^select \\* from .alerts/', $query->sql)) {
+                $gone = true;
+                $this->computer->delete();
+            }
+        });
+
+        $this->assertTrue((new Email)->tell($this->person));
+
+        $this->assertTrue($gone);
+        Mail::assertSent(AlertsMail::class, 2);
+        $this->assertStringContainsString('other-laptop', Mail::sent(AlertsMail::class)->last()->render());
+        $this->assertNull($this->person->refresh()->alert_email_failing_since);
     }
 
     public function test_emails_go_out_while_auth_manager_cannot_be_asked(): void

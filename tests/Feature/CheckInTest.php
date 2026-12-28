@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
 
@@ -104,6 +105,18 @@ final class CheckInTest extends TestCase
         $this->actingAs($again->user)->getJson('/api/v1/activity')->assertJsonCount(7, 'data');
     }
 
+    public function test_a_corrected_run_that_comes_later_the_next_time_is_no_other_history(): void
+    {
+        $history = [self::backup(['id' => 'first']), self::backup(['id' => 'second']), self::backup(['id' => 'third'])];
+        $this->checkIn(['runs' => $history]);
+        $again = $this->connectAgain();
+
+        $this->checkIn(['runs' => [$history[1], $history[0], $history[2], self::backup(['id' => 'fourth'])]])->assertNoContent();
+
+        $this->assertModelMissing($this->computer);
+        $this->assertSame(4, $again->runs()->count());
+    }
+
     /** @param  list<array<string, mixed>>  $runs */
     #[DataProvider('otherHistories')]
     public function test_a_computer_with_another_history_is_another_computer(array $runs): void
@@ -131,6 +144,10 @@ final class CheckInTest extends TestCase
             'another one at the start' => [[self::backup(['id' => 'other']), $first]],
             'another one between' => [[$first, self::backup(['id' => 'other']), self::backup(['id' => 'second'])]],
             'a later one differs' => [[$first, self::backup(['id' => 'second', 'filesNew' => 99])]],
+            'a count that is not known' => [[self::backup(['id' => 'first', 'bytesAdded' => 5, 'filesChanged' => null])]],
+            'not from the start' => [[self::backup(['id' => 'second']), self::backup(['id' => 'third'])]],
+            'all it has, and less than was known' => [[$first, self::backup(['id' => 'second'])]],
+            'a new one before all is known' => [[$first, self::backup(['id' => 'second']), self::backup(['id' => 'fourth'])]],
         ];
     }
 
@@ -145,18 +162,74 @@ final class CheckInTest extends TestCase
         $this->assertSame([1, 1], [$this->computer->runs()->count(), $copy->runs()->count()]);
     }
 
-    public function test_of_two_old_ones_with_the_same_history_the_last_goes_on(): void
+    #[DataProvider('partsOfARun')]
+    public function test_every_part_of_a_run_has_to_be_the_same(array $other): void
+    {
+        $this->checkIn();
+        $again = $this->connectAgain();
+
+        $this->checkIn(['runs' => [self::backup($other)]])->assertNoContent();
+
+        $this->assertSame([1, 1], [$this->computer->runs()->count(), $again->runs()->count()]);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function partsOfARun(): iterable
+    {
+        foreach (['groupId' => 'other', 'trigger' => 'manual', 'kind' => 'copy', 'setId' => self::DESTINATION, 'destinationId' => self::SET,
+            'startedAt' => '2026-03-01T09:30:01Z', 'endedAt' => null, 'filesNew' => 4, 'filesChanged' => null, 'bytesAdded' => 0] as $part => $other) {
+            yield $part => [[$part => $other]];
+        }
+    }
+
+    public function test_a_computer_that_was_never_backed_up_does_not_take_over_the_backups_of_another(): void
+    {
+        // With the same configuration, both failed at the same second, because the destination was off.
+        $failed = self::backup(['status' => 'failed', 'filesNew' => null, 'filesChanged' => null, 'bytesAdded' => null, 'problem' => 'destination_offline']);
+        $this->checkIn(['runs' => [$failed, self::backup(['id' => 'second'])]]);
+        $this->connectAgain();
+
+        $this->checkIn(['runs' => [$failed]])->assertNoContent();
+
+        $this->assertEqualsCanonicalizing(['success', 'failed'],
+            array_map(fn (array $computer): string => $computer['sets'][0]['lastBackup']['status'], $this->asOwner()->getJson('/api/v1/computers')->json('data')));
+    }
+
+    public function test_what_was_overdue_still_is_after_connecting_again(): void
+    {
+        $late = ['sets' => [[...self::report()['sets'][0], 'nextDue' => '2026-03-01T11:00:00Z']]];
+        foreach ([0, 1, 1, 1] as $hours) {
+            $this->travel($hours)->hours();
+            $this->checkIn([...$late, 'sentAt' => now()->toIso8601ZuluString()])->assertNoContent();
+        }
+        $overdue = fn (): array => collect($this->asOwner()->getJson('/api/v1/computers')->json('data'))->firstWhere('state', 'connected')['sets'][0]['overdue'];
+        $this->assertCount(1, $overdue());
+        $this->connectAgain();
+
+        $this->checkIn([...$late, 'sentAt' => now()->toIso8601ZuluString()])->assertNoContent();
+        $this->assertCount(1, $overdue());
+
+        $this->checkIn([...$late, 'sentAt' => now()->toIso8601ZuluString(), 'runs' => [self::backup(['id' => 'second', 'startedAt' => '2026-03-01T14:30:00Z'])]]);
+        $this->assertSame([], $overdue());
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_of_two_old_ones_with_the_same_history_the_last_goes_on(bool $firstIsLast): void
     {
         // Both from before this server put them together.
         $this->checkIn();
-        $older = Computer::factory()->for($this->computer->user)->create(['disconnected_at' => now()->subYear(), 'key_hash' => null]);
-        Run::create(['computer_id' => $older->id] + Run::sole()->replicate()->getAttributes());
-        $again = $this->connectAgain();
+        $other = Computer::factory()->for($this->computer->user)->create(['disconnected_at' => $firstIsLast ? now()->subYear() : now()->addSecond(), 'key_hash' => null]);
+        Run::create(['computer_id' => $other->id] + Run::sole()->replicate()->getAttributes());
+        $again = $this->connectAgain(silentAfterDays: 7);
+        $other->update(['silent_after_days' => 1]);
+        $again->update(['silent_after_days' => 30]);
 
         $this->checkIn()->assertNoContent();
 
-        $this->assertModelMissing($this->computer);
-        $this->assertSame([1, 1], [$older->runs()->count(), $again->runs()->count()]);
+        $this->assertSame([$firstIsLast, ! $firstIsLast], [$this->computer->fresh() === null, $other->fresh() === null]);
+        $this->assertSame(1, $again->runs()->count());
+        $this->assertSame(30, $again->refresh()->silent_after_days, 'What someone chose for the new one stays.');
     }
 
     public function test_two_computers_can_use_the_same_run_id(): void
