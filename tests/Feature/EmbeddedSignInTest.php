@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Computer;
 use App\Models\User;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use BWH\AuthManager\Models\PassportClient;
 use BWH\AuthManager\Models\User as SignInUser;
+use BWH\AuthManager\Services\IdentityRetirement;
+use BWH\AuthManager\Services\IdentityTombstonePurger;
 use Closure;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Http\Kernel;
@@ -98,6 +101,28 @@ final class EmbeddedSignInTest extends TestCase
         $this->assertSame(['Alex Rivera', 'alex@example.com', 'auth-manager'], [$account->name, $account->email, $account->oauth_provider]);
         $this->assertTrue(Str::isUlid($account->oauth_subject), 'A subject that counts from 1 could be someone else at another auth-manager.');
         $this->browse('/api/v1/me')->assertOk();
+    }
+
+    public function test_deleting_a_person_at_auth_manager_ends_their_access_here(): void
+    {
+        $this->install()->assertSuccessful();
+        $this->answerOwnRequests();
+        $this->browse((string) $this->browse('/oauth/redirect')->headers->get('Location'));
+        $attempt = $this->browse('/auth/login/email-code', ['email' => 'alex@example.com'])->json('attempt_token');
+        $back = $this->browse('/auth/api/auth/two-factor/verify', ['attempt_token' => $attempt, 'code' => $this->emailedCode()])->json('redirect');
+        $this->browse((string) $this->browse($back)->headers->get('Location'))->assertRedirect('/');
+        $this->browse('/api/v1/me')->assertOk();
+        $computer = Computer::factory()->for(User::sole())->create();
+
+        $this->inAuthManager(fn () => DB::transaction(fn () => app(IdentityRetirement::class)->retire(SignInUser::query()->sole())));
+        $this->artisan('bherila-auth:consume-identity-tombstones')->assertSuccessful();
+
+        $this->assertSame(0, User::count());
+        $this->assertNotNull($computer->refresh()->disconnected_at);
+        $this->browse('/api/v1/me')->assertUnauthorized();
+        // It heard back, so it may forget the person as well.
+        $this->inAuthManager(fn () => app(IdentityTombstonePurger::class)->purgeEligible());
+        $this->assertSame(0, $this->inAuthManager(fn () => SignInUser::withTrashed()->count()));
     }
 
     public function test_running_the_command_again_changes_nothing(): void

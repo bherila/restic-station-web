@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Alerts\Email;
 use App\Alerts\Scan;
 use App\Alerts\Watch;
+use App\Auth\Access;
 use App\Models\Computer;
 use App\Models\User;
 use Illuminate\Console\Attributes\Description;
@@ -27,7 +28,7 @@ final class SendAlerts extends Command
     /** A mail server can take a while to confirm an email it already has. Giving up would send it again. */
     private const int SECONDS_TO_ANSWER = 120;
 
-    public function handle(Watch $watch, Scan $scan, Email $email): int
+    public function handle(Watch $watch, Scan $scan, Email $email, Access $access): int
     {
         $lock = Cache::lock('alerts:send', self::SECONDS_LOCKED);
         if (! $lock->get()) {
@@ -37,14 +38,14 @@ final class SendAlerts extends Command
         }
 
         try {
-            return $this->lookAndSend($watch, $scan, $email) ? self::SUCCESS : self::FAILURE;
+            return $this->lookAndSend($watch, $scan, $email, $access) ? self::SUCCESS : self::FAILURE;
         } finally {
             $lock->release();
         }
     }
 
     /** @return bool whether nothing went wrong. One computer or person must not hold up the others. */
-    private function lookAndSend(Watch $watch, Scan $scan, Email $email): bool
+    private function lookAndSend(Watch $watch, Scan $scan, Email $email, Access $access): bool
     {
         $deadline = now()->addSeconds(self::SECONDS_TO_START_SENDING);
         $silenceCounts = $watch->look();
@@ -63,9 +64,19 @@ final class SendAlerts extends Command
         config(['mail.mailers.smtp.timeout' => self::SECONDS_TO_ANSWER]);
         $people = User::whereNotNull('alert_email_failing_since')->orWhereHas('computers.alerts',
             fn ($query) => $query->whereNull('mailed_at')->orWhereNotNull('solved_at'))->pluck('id');
-        $done = $this->each($people, function (int $id) use ($email, $deadline): void {
+        $done = $this->each($people, function (int $id) use ($email, $access, $deadline): void {
             throw_if(now()->isAfter($deadline), 'Sending alerts takes too long. The rest waits for the next run.');
-            $person = User::findOrFail($id);
+            $person = User::find($id);
+            if ($person === null) {
+                return;
+            }
+            if ($access->isWithdrawn($person)) {
+                // What is new stays new, for when they get their access back.
+                $email->works($person);
+                $this->line("Person $id has no access now.");
+
+                return;
+            }
             $this->line($email->tell($person) ? "Told person $id." : "Couldn’t reach person $id.");
         }) && $done;
 

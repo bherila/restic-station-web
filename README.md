@@ -83,8 +83,8 @@ On a server, also:
 
 - If you set variables outside `.env`, as containers do, put the three lines from the setup command there.
   Those come before `.env`.
-- Run `php artisan schedule:run` every minute. Alerts need it too, and here it also removes expired
-  sign-in data.
+- Run `php artisan schedule:run` every minute. Alerts and deleted accounts need it too, and here it also
+  removes expired sign-in data.
 - Set `AUTH_MANAGER_EMBEDDED_KEYS_PATH` to a folder outside the app if a deploy replaces the app's
   folder. Without the keys nobody can sign in until you run the setup command again.
 - Before anyone adds a passkey, choose `WEBAUTHN_RP_ID` if you may move to a separate address later.
@@ -110,7 +110,16 @@ auth-manager must have verified the person's email address. Without that, sign-i
 ### Both ways
 
 When sign-in works, set `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true`. Someone who loses access at
-auth-manager then also loses their session here.
+auth-manager then also loses their session here, usually within a minute. They get no emails either until
+they have access again. Their computers stay connected and keep reporting, so nothing is missing then. While
+auth-manager can't be reached, emails still go out.
+
+**A deleted account** ends for good, whatever that setting says, within about five minutes. The scheduler
+asks auth-manager for deleted accounts (see [Alerts](#alerts) for how to run it). The person is signed out,
+their computers are disconnected and no emails go out. Backups on those computers go on, but nobody watches
+them here any more. This console forgets the person's name and address, and keeps the history of their
+computers, which nobody can open. Someone who gets a new account later starts anew and connects their
+computers again.
 
 In production, also set `APP_ENV=production`, `APP_DEBUG=false` and `SESSION_SECURE_COOKIE=true`, and
 serve it over HTTPS only.
@@ -216,8 +225,8 @@ On the server:
 3. **Have a service on another server open `/health` every few minutes, and tell you when the answer isn't
    200.** Nobody gets an alert when this server or its scheduler stops, so something else has to notice.
    `/health` answers 200 only when the console looked for problems in the last 40 minutes, has mail
-   settings, and no email has been waiting for more than an hour. Otherwise it answers 503. It says
-   nothing else, and needs no sign-in.
+   settings, and no email has been waiting for more than an hour. Those of people who have no access
+   now don't count. Otherwise it answers 503. It says nothing else, and needs no sign-in.
 
 When emails to someone can't be sent, `php artisan alerts:mute` lists them, and the reason is in
 `storage/logs`. If their mailbox is gone, `php artisan alerts:mute alex@example.com` turns their alerts off.
