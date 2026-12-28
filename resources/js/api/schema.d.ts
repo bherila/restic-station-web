@@ -300,7 +300,10 @@ export interface components {
                 /** @description What the computer itself said at its last check-in */
                 needsAttention: boolean;
                 running: boolean;
-                /** @description Work still missing after repeated contacts, independent of email preferences. */
+                /**
+                 * @description Work still missing after repeated contacts, independent of email preferences. It stays here
+                 *     until it succeeds or nothing is due any more, but not while the set is running.
+                 */
                 overdue: {
                     /** @enum {string} */
                     kind: "backup" | "copy";

@@ -581,6 +581,126 @@ final class AlertsTest extends TestCase
         $this->assertDatabaseCount('alerts', 0);
     }
 
+    public function test_overdue_work_stays_overdue_through_a_gap_and_reports_that_say_too_little(): void
+    {
+        $this->makeOverdue();
+        $overdue = fn (): array => $this->asOwner()->getJson('/api/v1/computers')->json('data.0.sets.0.overdue');
+        $office = [['kind' => 'backup', 'destination' => 'Office', 'lastSuccessAt' => '2026-03-01T09:30:00Z']];
+        $this->assertSame($office, $overdue());
+
+        // It sleeps for a night, and then reports as usual or says too little.
+        foreach ([[], ['moreRuns' => true], ['partialConfiguration' => true], ['nextContactInSeconds' => null], ['sets' => null], ['sentAt' => 15], ['sentAt' => -15]] as $weak) {
+            $this->wait(12);
+            $minutes = $weak['sentAt'] ?? 0;
+            $this->more = [...$weak, 'sentAt' => now()->addMinutes($minutes)->toIso8601ZuluString()];
+            $this->report();
+            $this->assertSame($office, $overdue(), json_encode($weak));
+            $this->assertSame([], $this->news());
+            $this->assertDatabaseCount('alerts', 1);
+        }
+
+        // While it runs, that may be the one that is missing. If it stops halfway, the old one still is.
+        $this->sets[0]['running'] = true;
+        $this->hour();
+        $this->assertSame([], $overdue());
+        $this->wait(12);
+        $this->sets[0]['running'] = false;
+        $this->hour();
+        $this->assertSame($office, $overdue());
+
+        $this->hour(['success']);
+        $this->assertSame([], $overdue());
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Solved:');
+    }
+
+    public function test_overdue_work_that_is_only_remembered_starts_no_email(): void
+    {
+        $this->makeOverdue();
+        // Someone turns these emails off and on again, which forgets what they were told.
+        $this->computer->user->forceFill(['alert_backup_failed' => false])->save();
+        $this->assertSame([], $this->news());
+        $this->assertDatabaseCount('alerts', 0);
+        $this->computer->user->forceFill(['alert_backup_failed' => true])->save();
+
+        $this->more = ['sentAt' => now()->toIso8601ZuluString(), 'moreRuns' => true];
+        $this->report();
+        $this->assertSame([], $this->news());
+        $this->sets[0]['running'] = true;
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->sets[0]['running'] = false;
+        $this->hour();
+        $this->assertCount(1, $this->news());
+    }
+
+    public function test_a_success_ends_overdue_work_also_in_a_report_that_says_too_little(): void
+    {
+        $this->makeOverdue();
+        $this->wait(1);
+        $this->startedAt = now()->toIso8601ZuluString();
+        $this->more = ['sentAt' => $this->startedAt, 'moreRuns' => true];
+        $this->report(['success']);
+
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.sets.0.overdue', []);
+        // The email waits until the computer has told everything, as before.
+        $this->assertSame([], $this->news());
+        $this->hour();
+        $this->assertCount(1, $this->news());
+        $this->assertMailSays('Solved:');
+    }
+
+    public function test_work_that_is_not_overdue_yet_starts_anew_after_a_gap(): void
+    {
+        $this->makeOverdue(hours: 1);
+        $this->wait(12);
+        $this->hour();
+        $this->hour();
+        $this->assertSame([], $this->news());
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.sets.0.overdue', []);
+        $this->hour();
+        $this->assertCount(1, $this->news());
+    }
+
+    public function test_an_overdue_copy_stays_overdue_until_there_is_one(): void
+    {
+        $this->report();
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['destinations'][1]['reachable'] = false;
+        $this->hour(['success']);
+        $this->hour(['success']);
+        $this->hour(['success']);
+        $this->assertCount(1, $this->news());
+        $shows = fn (array $destinations) => $this->assertSame($destinations,
+            array_column($this->asOwner()->getJson('/api/v1/computers')->json('data.0.sets.0.overdue'), 'destination'));
+        $shows(['Cloud']);
+
+        $this->wait(12);
+        $this->hour(['success', null, 'backup', self::OFFICE, 'manual']);
+        $shows(['Cloud']);
+        $this->sets[0]['destinations'][1]['reachable'] = true;
+        $this->hour();
+        $shows(['Cloud']);
+        $this->assertSame([], $this->news());
+
+        $this->hour(['success', null, 'copy', self::CLOUD]);
+        $shows([]);
+        $this->assertCount(1, $this->news());
+    }
+
+    /** The last good backup was at 09:30, and the next was due at 11:00. */
+    private function makeOverdue(int $hours = 2): void
+    {
+        $this->report(['success']);
+        $this->sets = $this->computer->refresh()->sets;
+        $this->sets[0]['nextDue'] = '2026-03-01T11:00:00Z';
+        $this->report();
+        for ($hour = 0; $hour < $hours; $hour++) {
+            $this->hour();
+        }
+        $this->assertCount($hours === 2 ? 1 : 0, $this->news());
+    }
+
     /** @param  array<int, string|null>  ...$runs */
     private function hour(array ...$runs): void
     {

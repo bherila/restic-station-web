@@ -9,18 +9,23 @@ use Carbon\CarbonImmutable;
 /**
  * Observe at check-in, never infer missed work merely from time passing on the server.
  * Keep only the current inventory. The alert scanner owns any unresolved notifications.
+ *
+ * Work that is "late" stays late until it succeeds or nothing is due any more. A gap in contact or a
+ * report that says too little is no reason to call it fine.
  */
 final class Overdue
 {
     private const int GRACE_SECONDS = 7200;
 
+    /** Whether its last report says enough to tell what is missing. */
+    public static function canJudge(Computer $computer): bool
+    {
+        return ! $computer->partial_configuration && ! $computer->more_runs && $computer->next_contact_by !== null
+            && abs($computer->clock_ahead_seconds) <= 600;
+    }
+
     public static function observe(Computer $computer, bool $continuous): array
     {
-        if ($computer->partial_configuration || $computer->more_runs || $computer->next_contact_by === null
-            || abs($computer->clock_ahead_seconds) > 600) {
-            return [];
-        }
-
         // A computer can correct its clock after sending a run dated years ahead. Exclude those
         // runs before taking the latest id so an earlier, credible success still counts.
         $sent = $computer->last_seen_at->addSeconds($computer->clock_ahead_seconds);
@@ -31,7 +36,13 @@ final class Overdue
         $successes = Run::whereIn('id', $latest)->get()
             ->keyBy(fn (Run $run) => "$run->kind $run->set_id $run->destination_id");
 
-        $previous = $continuous ? $computer->work : [];
+        $late = array_filter($computer->work ?? [], fn (array $before): bool => $before['late']);
+        if (! self::canJudge($computer)) {
+            return array_filter($late, fn (array $before, string $key): bool => ($successes->get($key)?->id ?? 0) <= ($before['successId'] ?? 0),
+                ARRAY_FILTER_USE_BOTH);
+        }
+
+        $previous = $continuous ? $computer->work : $late;
         $now = $computer->last_seen_at->getTimestamp();
         $work = [];
         foreach ($computer->sets as $set) {
@@ -52,16 +63,18 @@ final class Overdue
                 if (($before['successId'] ?? null) !== $last?->id) {
                     $before = null;
                 }
+                $wasLate = $before['late'] ?? false;
 
                 $missing = $destination['primary']
                     ? (($due !== null && $due <= $sent->timestamp && ($last === null || $last->started_at->timestamp < $due))
                         || ($last === null && ($set['firstBackupOverdue'] ?? false)))
-                    : (($destination['reachable'] ?? null) === false && $primary?->trigger === 'scheduled'
-                        && $primary->id > ($last?->id ?? 0));
+                    // Being reachable again isn't a copy yet.
+                    : ($wasLate || (($destination['reachable'] ?? null) === false && $primary?->trigger === 'scheduled'
+                        && $primary->id > ($last?->id ?? 0)));
 
                 // A long-running backup isn't a missed backup. A mirror may stay offline through
                 // several backups, but no new problem is announced while a run is in progress.
-                if (! $scheduled || ($set['running'] && $destination['primary'])) {
+                if (! $scheduled || ($set['running'] && $destination['primary'] && ! $wasLate)) {
                     $missing = false;
                 }
                 $since = $missing ? ($before['since'] ?? $now) : null;
@@ -69,8 +82,8 @@ final class Overdue
                 $work[$key] = [
                     'since' => $since, 'firstPrimary' => $first,
                     'successId' => $last?->id, 'lastSuccessAt' => $last?->started_at->toIso8601ZuluString(),
-                    'late' => ! $set['running'] && $since !== null && $now - $since >= self::GRACE_SECONDS
-                        && ($destination['primary'] || $primary->id !== $first),
+                    'late' => $since !== null && ($wasLate
+                        || ($now - $since >= self::GRACE_SECONDS && ! $set['running'] && ($destination['primary'] || $primary->id !== $first))),
                 ];
             }
         }
@@ -80,9 +93,13 @@ final class Overdue
 
     public function __construct(private readonly array $work) {}
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<array<string, mixed>> nothing while a run is in progress, which may be the one that is missing */
     public function summary(array $set): array
     {
+        if ($set['running']) {
+            return [];
+        }
+
         $late = [];
         $work = $this->work;
         foreach ($set['destinations'] as $destination) {
