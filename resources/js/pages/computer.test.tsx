@@ -26,7 +26,7 @@ const details: Details = {
 const computer: ComputerDetails['computer'] = {
     id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
-    sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], lastBackup: good }],
+    sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };
 const run = (number: number) => ({
     id: number, computer: { id, name: 'sams-laptop' }, kind: 'backup', set: `Set ${number}`, destination: 'Office', status: 'success', problem: null,
@@ -179,4 +179,12 @@ test('days begin at midnight here, and what happened is never tomorrow', () => {
     expect([starts[0], starts[13]]).toEqual([new Date(2026, 2, 2).getTime() / 1000, new Date(2026, 2, 15).getTime() / 1000]);
 
     expect(when(new Date(2026, 2, 16, 0, 3).toISOString(), now.getTime())).toBe('16 March, 12:03 AM');
+});
+
+test('a computer that never reported stands out after a day', async () => {
+    for (const [hours, red] of [[23, false], [25, true]] as const) {
+        await show({ state: 'new', lastSeenAt: null, connectedAt: hoursAgo(hours), sets: [] }, []);
+        expect(screen.getByText(/no report yet/).className.includes('text-ui-alert')).toBe(red);
+        cleanup();
+    }
 });

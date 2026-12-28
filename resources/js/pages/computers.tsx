@@ -5,7 +5,7 @@ import { needsAttention } from '../attention';
 import { Days, DaysLegend } from '../days';
 import { LoadProblem } from '../load-problem';
 import { useRefreshed } from '../refreshed';
-import { ComputerStatus, Overdue, SetStatus } from '../status';
+import { ComputerStatus, Problems, SetStatus } from '../status';
 import { card, mainButton } from '../styles';
 import { dayStarts, platformName } from '../words';
 
@@ -42,10 +42,11 @@ function Groups({ computers, starts }: { computers: Computer[]; starts: number[]
     const others = computers.filter((computer) => !urgent.includes(computer));
 
     // The second title promises nothing: a computer there may just not have reported yet.
-    return [{ title: 'Needs attention', group: urgent }, { title: urgent.length > 0 ? 'Other computers' : 'All computers', group: others }]
-        .filter(({ group }) => group.length > 0).map(({ title, group }) => (
-            <section key={title} className="mt-6" aria-label={title}>
-                <h2 className={urgent.length > 0 ? 'text-lg font-semibold' : 'sr-only'}>{title}</h2>
+    // The keys stay when a title changes. Otherwise every card would be built anew, and lose the keyboard's focus.
+    return [{ key: 'urgent', title: 'Needs attention', group: urgent }, { key: 'others', title: urgent.length > 0 ? 'Other computers' : 'All computers', group: others }]
+        .filter(({ group }) => group.length > 0).map(({ key, title, group }) => (
+            <section key={key} className="mt-6" aria-labelledby={key}>
+                <h2 id={key} className={urgent.length > 0 ? 'text-lg font-semibold' : 'sr-only'}>{title}</h2>
                 <ul className="mt-3 flex flex-col gap-4" role="list">
                     {group.map((computer) => <ComputerCard key={computer.id} computer={computer} starts={starts} />)}
                 </ul>
@@ -69,7 +70,7 @@ function ComputerCard({ computer, starts }: { computer: Computer; starts: number
                         <span className="min-w-0 wrap-anywhere">{set.name}</span>
                         <SetStatus computer={computer} set={set} />
                         {set.days && <Days days={set.days} starts={starts} />}
-                        <Overdue set={set} />
+                        <Problems set={set} />
                     </li>
                 ))}
             </ul>

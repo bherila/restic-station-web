@@ -141,10 +141,11 @@ such as `bg-white`, are switched off.
 Each backup set shows how it is doing now and how its last 14 days went, by the same rules as on the page of
 one computer.
 
-A computer comes first, under **Needs attention**, exactly when something on its card is marked as wrong: no
-good last backup of a set, an overdue backup or copy, a problem that the computer itself reports, or
-silence. That is earlier than an alert, which waits for a second failure or for days of silence. A computer
-that someone disconnected never comes first.
+A computer comes first, under **Needs attention**, exactly when its card says that something is wrong now:
+no good last backup of a set, a copy that failed, a check that found errors, an overdue backup or copy, a
+problem that the computer itself reports, or silence. This doesn't depend on what someone gets emails about,
+and unlike an email it waits neither for a second failure nor for days of silence. A bad day among the last
+14 doesn't count, and a computer that someone disconnected never comes first.
 
 ## The page of one computer
 

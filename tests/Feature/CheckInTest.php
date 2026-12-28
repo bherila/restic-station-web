@@ -59,6 +59,7 @@ final class CheckInTest extends TestCase
                 'needsAttention' => false,
                 'running' => false,
                 'overdue' => [],
+                'failing' => [],
                 'lastBackup' => ['status' => 'success', 'startedAt' => '2026-03-01T09:30:00Z', 'problem' => null],
             ]],
         ]]]);

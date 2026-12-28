@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -14,6 +16,18 @@ class Run extends Model
     protected function casts(): array
     {
         return ['listed_at' => 'immutable_datetime', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime'];
+    }
+
+    /**
+     * Checks that say whether a repository has errors. One that couldn't run says nothing.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function aboutErrors(Builder $query): void
+    {
+        $query->where('kind', 'check')->where(fn (Builder $query) => $query->where('status', 'success')
+            ->orWhere(fn (Builder $query) => $query->where('status', 'failed')->where('problem', 'repository_errors')));
     }
 
     /** @return array{status: string, startedAt: string, problem: ?string} */

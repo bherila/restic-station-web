@@ -33,7 +33,7 @@ export function ComputerStatus({ computer }: { computer: Computer }) {
 
 /** Only a computer that still reports can be doing well now, or be backing up now. */
 export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
-    const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length;
+    const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length && !set.failing.length;
     const last = set.lastBackup;
     const good = isGood(set);
     const why = problemText(last?.problem ?? null);
@@ -55,10 +55,19 @@ export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
     );
 }
 
-export function Overdue({ set }: { set: Set }) {
-    return set.overdue.map(({ kind, destination, lastSuccessAt }, index) => (
-        <p key={index} className="col-span-full mt-1 w-full font-semibold wrap-anywhere text-ui-alert">
-            {kind === 'backup' ? 'Backup' : 'Copy'} to {destination} is overdue. {lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.
-        </p>
+/** What the last backup doesn't tell. */
+export function Problems({ set }: { set: Set }) {
+    const problems = [
+        ...set.failing.map(({ kind, destination, startedAt, problem }) => {
+            const why = problemText(problem);
+
+            return `${kind === 'check' ? `The check of ${destination} ${ago(startedAt)} found errors` : `The last copy to ${destination}, ${ago(startedAt)}, didn’t go well`}${why ? `: ${why}` : ''}.`;
+        }),
+        ...set.overdue.map(({ kind, destination, lastSuccessAt }) =>
+            `${kind === 'backup' ? 'Backup' : 'Copy'} to ${destination} is overdue. ${lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.`),
+    ];
+
+    return problems.map((problem, index) => (
+        <p key={index} className="col-span-full mt-1 w-full font-semibold wrap-anywhere text-ui-alert">{problem}</p>
     ));
 }

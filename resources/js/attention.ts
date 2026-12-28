@@ -14,10 +14,10 @@ export function isQuiet({ state, connectedAt }: Computer, now = Date.now()): boo
 }
 
 /**
- * Whether someone should look at it: exactly when its card marks something as wrong. Nothing about a computer
- * that someone disconnected can change any more, so an old failure there doesn't count.
+ * Whether someone should look at it: exactly when its card says that something is wrong now. A bad day among
+ * the last 14 doesn't count, and neither does a computer that someone disconnected: nothing there can change.
  */
 export function needsAttention(computer: Computer): boolean {
     return computer.state !== 'disconnected'
-        && (isQuiet(computer) || computer.needsAttention || computer.sets.some((set) => !isGood(set) || set.overdue.length > 0));
+        && (isQuiet(computer) || computer.needsAttention || computer.sets.some((set) => !isGood(set) || set.overdue.length > 0 || set.failing.length > 0));
 }

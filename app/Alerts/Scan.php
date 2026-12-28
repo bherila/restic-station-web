@@ -148,10 +148,7 @@ final class Scan
      */
     private function checks(Computer $computer, string $setId, string $destinationId): Finding
     {
-        $last = $this->runs($computer, 'check', $setId, $destinationId)
-            ->where(fn ($query) => $query->where('status', 'success')
-                ->orWhere(fn ($query) => $query->where('status', 'failed')->where('problem', 'repository_errors')))
-            ->first(['status', 'problem']);
+        $last = $this->runs($computer, 'check', $setId, $destinationId)->aboutErrors()->first(['status', 'problem']);
 
         $wrong = $computer->more_runs || $last === null ? null : $last->status === 'failed';
 

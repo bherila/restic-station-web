@@ -8,7 +8,7 @@ import { LoadProblem } from '../load-problem';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
-import { ComputerStatus, Overdue, SetStatus } from '../status';
+import { ComputerStatus, Problems, SetStatus } from '../status';
 import { button, card } from '../styles';
 import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, scheduleText } from '../words';
 
@@ -93,7 +93,7 @@ function SetCard({ computer, set, details, starts }: { computer: Computer; set: 
             <div className="flex flex-wrap justify-between gap-x-6 gap-y-1">
                 <h3 className="min-w-0 font-semibold wrap-anywhere">{set.name}</h3>
                 <SetStatus computer={computer} set={set} />
-                <Overdue set={set} />
+                <Problems set={set} />
             </div>
             <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
                 <p>

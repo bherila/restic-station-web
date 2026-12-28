@@ -107,14 +107,14 @@ try {
             if (path === '/api/v1/computers') return route.fulfill({ json: { data: [{
                 name: 'Laptop', platform: 'linux', version: '1', id: 'one', state: 'connected', lastSeenAt: new Date(),
                 sets: ['success', 'failed'].map((status) => ({
-                    id: status, name, overdue: [], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
+                    id: status, name, overdue: [], failing: [{ kind: 'copy', destination: name, status, startedAt: new Date(), problem: 'storage_full' }], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
-            }] } });
+            }, { name: 'Good', platform: 'linux', version: '1', id: 'two', state: 'connected', lastSeenAt: new Date(), sets: [] }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
             if (path === '/api/v1/computers/one') return route.fulfill({ json: { data: {
                 computer: { name, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
-                    sets: [{ id: 'set', name, lastBackup: last, overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
+                    sets: [{ id: 'set', name, lastBackup: last, failing: [], overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
                 sets: [{ schedule: { kind: 'daily', hour: 1, minute: 0 }, nextDue: new Date(),
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                     destinations: [{ id: 'one', label: name, primary: true, reachable: false, last, lastGoodAt: null, lastCheck: last }] }],
@@ -130,6 +130,7 @@ try {
         await page.getByText(/couldn’t be read/).waitFor();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        assert.deepEqual(await page.locator('h2').allTextContents(), ['Needs attention', 'Other computers']);
         const rows = page.getByText(name, { exact: true });
         assert.equal(await rows.count(), 2);
         for (const item of await rows.all()) {

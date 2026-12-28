@@ -20,7 +20,7 @@ const laptop: Computer = {
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false, sets: [],
 };
 const set = (changes: Partial<Computer['sets'][number]>): Computer['sets'][number] => ({
-    id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false, overdue: [],
+    id: '6f9619ff-8b86-d011-b42d-00c04fc964f0', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [],
     lastBackup: { status: 'success', startedAt: hoursAgo(2), problem: null }, ...changes,
 });
 const connection: Connection = {
@@ -98,12 +98,39 @@ test.each<[string, boolean, Partial<Computer>]>([
     ['a warning', true, { sets: [set({ lastBackup: { status: 'warning', startedAt: hoursAgo(2), problem: null } })] }],
     ['an unknown result', true, { sets: [set({ lastBackup: { status: 'something_new', startedAt: hoursAgo(2), problem: null } })] }],
     ['a clock ahead', true, { sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(-90), problem: null } })] }],
+    ['a copy that failed', true, { sets: [set({ failing: [{ kind: 'copy', destination: 'Spare', status: 'failed', startedAt: hoursAgo(1), problem: null }] })] }],
+    ['a bad day before', false, { sets: [set({ days: [...Array<'good'>(12).fill('good'), 'not_good', 'good'] })] }],
     ['a copy overdue', true, { sets: [set({ overdue: [{ kind: 'copy', destination: 'Spare', lastSuccessAt: null }] })] }],
 ])('needs attention exactly when its card marks something: %s', async (_, expected, changes) => {
     await showComputers({ ...laptop, ...changes });
 
     const card = within(screen.getByRole('region', { name: expected ? 'Needs attention' : 'All computers' })).getAllByRole('list')[0]!;
     expect(card.querySelector('.text-ui-alert') !== null).toBe(expected);
+});
+
+test('a refresh keeps the focus, also when another computer changes groups', async () => {
+    const [one, two] = [{ ...laptop, id: '1', name: 'one' }, { ...laptop, id: '2', name: 'two' }];
+    await showComputers(one, two);
+    const link = screen.getByRole('link', { name: 'one' });
+    link.focus();
+
+    for (const [state, title, className] of [['silent', 'Other computers', 'text-lg font-semibold'], ['connected', 'All computers', 'sr-only']] as const) {
+        answers.mockImplementation(() => json({ data: [one, { ...two, state }] }));
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect((await screen.findByRole('heading', { level: 2, name: title })).className).toBe(className);
+        expect(document.activeElement).toBe(link);
+    }
+});
+
+test('a good backup doesn’t hide a copy that failed or a damaged repository', async () => {
+    await showComputers({ ...laptop, sets: [set({ failing: [
+        { kind: 'copy', destination: 'Spare', status: 'failed', startedAt: hoursAgo(3), problem: 'storage_full' },
+        { kind: 'check', destination: 'Office', status: 'failed', startedAt: hoursAgo(50), problem: 'repository_errors' },
+    ] })] });
+
+    expect(screen.getByText('The last copy to Spare, 3 hours ago, didn’t go well: the storage is full.')).toBeTruthy();
+    expect(screen.getByText('The check of Office 2 days ago found errors: the repository may be damaged, or part of it couldn’t be read.')).toBeTruthy();
+    expect(screen.getByText('Backed up 2 hours ago').querySelector('svg')).toBeNull();
 });
 
 test('nobody has to look at a computer that was disconnected', async () => {
