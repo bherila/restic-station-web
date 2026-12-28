@@ -24,6 +24,10 @@ class Change extends Model
 
     public const string CLOSED = 'closed';
 
+    public const string JOINED = 'joined';
+
+    public const string REMOVED = 'removed';
+
     public $timestamps = false;
 
     /** @return array<string, string> */

@@ -13,6 +13,10 @@ export function platformName(platform: string): string {
     return find(platforms, platform) ?? platform;
 }
 
+export function removeQuestion(name: string): string {
+    return `Remove ${name} and its history here? This can’t be undone. Its backups stay where they are.`;
+}
+
 /** Whose computer it is, unless it's the reader's own. */
 export function withOwner(name: string, owner: { name: string } | null): string {
     return owner?.name ? `${name} (${owner.name})` : name;
@@ -146,12 +150,14 @@ export function changeText({ what, madeAt, madeBy, person, carer, computer }: Ch
         connected: `${computer} was connected`,
         disconnected: `${computer} was disconnected`,
         closed: 'An account was deleted',
+        joined: `${first(person)} joined`,
+        removed: `${computer} was removed with its history`,
     };
     return {
         title: find(words, what) ?? 'Something changed that this page doesn’t know yet',
         detail: [
             computer && !person.you && (person.name ? `${person.name}’s computer` : 'from a deleted account'),
-            madeBy ? `by ${named(madeBy)}` : computer ? 'on the computer itself' : what !== 'closed' && 'on the server',
+            madeBy ? `${what === 'joined' ? 'invited ' : ''}by ${named(madeBy)}` : computer ? 'on the computer itself' : !['joined', 'closed'].includes(what) && 'on the server',
             dayAndTime(madeAt),
         ].filter(Boolean).join(' · '),
     };

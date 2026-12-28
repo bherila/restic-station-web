@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\People\Invitations;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -32,6 +33,16 @@ class User extends Authenticatable
             'alert_email_failing_since' => 'immutable_datetime',
             'alert_email_tried_at' => 'immutable_datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Only a sign-in binds an account to auth-manager.
+        static::created(function (User $person): void {
+            if ($person->oauth_subject !== null) {
+                Invitations::joined($person);
+            }
+        });
     }
 
     /** @return HasMany<Computer, $this> */

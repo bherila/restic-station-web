@@ -116,6 +116,9 @@ final class InstallEmbeddedSignIn extends Command
 
             return [$client, $secret];
         });
+        if ($this->callSilently('auth-manager:application-invitations', ['key' => self::APPLICATION, '--allow-client-credentials' => true]) !== self::SUCCESS) {
+            $this->components->warn('Sign-in works, but inviting people from the console could not be switched on.');
+        }
 
         return $this->save([
             'OAUTH_PROVIDER_URL' => $address,
@@ -126,6 +129,7 @@ final class InstallEmbeddedSignIn extends Command
 
     private function ensureKeys(): bool
     {
+        $this->ensureInvitationKeys();
         $found = array_filter(['oauth-private.key', 'oauth-public.key'], fn (string $key): bool => File::exists(Passport::keyPath($key)));
         if (count($found) === 2) {
             return true;
@@ -134,6 +138,23 @@ final class InstallEmbeddedSignIn extends Command
 
         // One without the other is useless: an earlier run stopped between the two.
         return $this->call('passport:keys', ['--force' => $found !== []]) === self::SUCCESS;
+    }
+
+    /** The console signs with these when it asks to invite someone, so that auth-manager knows it is the console. */
+    private function ensureInvitationKeys(): void
+    {
+        $folder = (string) config('auth-manager-embedded.keys_path');
+        File::ensureDirectoryExists($folder, 0700);
+        $private = File::exists($folder.'/invitations-private.pem') ? openssl_pkey_get_private(File::get($folder.'/invitations-private.pem')) : false;
+        if ($private === false) {
+            $private = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 3072]);
+            openssl_pkey_export($private, $pem);
+            File::put($folder.'/invitations-private.pem', '');
+            File::chmod($folder.'/invitations-private.pem', 0600);
+            File::put($folder.'/invitations-private.pem', $pem);
+        }
+        // Always the one that belongs to it, also after an earlier run stopped in between.
+        File::put($folder.'/invitations-public.pem', openssl_pkey_get_details($private)['key']);
     }
 
     /** Whether the console already uses this auth-manager, perhaps at an earlier APP_URL. */
