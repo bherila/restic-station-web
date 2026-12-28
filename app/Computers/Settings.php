@@ -62,12 +62,16 @@ final class Settings
 
     /**
      * Ends what someone asked of computers that they may not see any more. For good: a role that is given
-     * back later must not bring it back. Call it whenever a role or an account ended.
+     * back later must not bring it back. Call it whenever a role or an account ended, with the person locked.
      */
     public static function roleEnded(User $asker): void
     {
-        SettingsChange::where('asked_by', $asker->id)->whereIn('status', SettingsChange::UNANSWERED)
-            ->whereNotIn('computer_id', Reach::computers($asker)->select('id'))->update(['status' => SettingsChange::WITHDRAWN]);
+        $asked = fn (): Builder => SettingsChange::where('asked_by', $asker->id)->whereIn('status', SettingsChange::UNANSWERED);
+        $computers = $asked()->distinct()->pluck('computer_id');
+        $gone = $computers->diff(Reach::computers($asker)->whereKey($computers)->pluck('id'));
+        // The computers before what is asked of them, as when they check in.
+        Computer::whereKey($gone)->orderBy('id')->lockForUpdate()->pluck('id');
+        $asked()->whereIn('computer_id', $gone)->update(['status' => SettingsChange::WITHDRAWN]);
     }
 
     /**

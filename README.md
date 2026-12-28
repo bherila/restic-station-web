@@ -153,7 +153,7 @@ sends file names, repository addresses, passwords or log text, and folder names 
 [changes from here](#change-settings).
 
 A computer belongs to the person who connected it. [Others see it](#people) only if they are a manager or look after
-that person. Disconnecting one ends its access at once and keeps what it already reported.
+that person. Disconnecting one ends its access at once and keeps the history of its backups.
 
 The app reads `APP_URL` for the address it shows to computers. They connect over HTTPS only. Behind a
 reverse proxy, let it pass the `Authorization` header on, and put its address in `TRUSTED_PROXIES`.

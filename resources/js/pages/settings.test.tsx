@@ -116,7 +116,7 @@ test('folders can be added and removed', async () => {
 test('the same folders in another order are no change', async () => {
     await show();
     fireEvent.click(screen.getByRole('button', { name: 'Remove /home/sam/Documents' }));
-    expect(document.activeElement).toBe(screen.getByLabelText('Another folder'));
+    expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Folders' }));
     type('Another folder', '/home/sam/Documents');
     fireEvent.click(screen.getByRole('button', { name: 'Add folder' }));
     expect(changes()).toBe('Your changesNone yet.');
@@ -126,6 +126,9 @@ test('numbers that the computer has already do not stop other changes', async ()
     await show({ schedule: { kind: 'everyMinutes', minutes: 1, minute: null, hour: null, weekday: null }, settings: { ...settings, folders: [], keep: { ...none, daily: 0 } } });
     type('Name of the backup set', 'Papers');
     expect((screen.getByRole('button', { name: 'Send changes' }).closest('form')!).checkValidity()).toBe(true);
+    type('Minutes between backups', '2');
+    expect((screen.getByRole('button', { name: 'Send changes' }).closest('form')!).checkValidity()).toBe(false);
+    type('Minutes between backups', '1');
     send();
     await screen.findByText('The computer’s page');
     expect(sent()[0]![1]).toEqual({ basedOn: settings.version, name: 'Papers' });

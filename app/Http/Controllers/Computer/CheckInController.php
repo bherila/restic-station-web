@@ -100,7 +100,7 @@ final class CheckInController
         DB::transaction(function () use ($request, $report, $wait, $sets): void {
             // Locked first, so that two check-ins wait for each other, and nothing is stored for a
             // computer that was disconnected since this request began.
-            $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
+            $computer = Computer::locked($request->attributes->get('computer'));
             abort_if($computer?->key_hash === null, ComputerKey::notConnected());
 
             $continuous = $computer->last_seen_at !== null && $computer->next_contact_by?->gte(now()->startOfSecond());

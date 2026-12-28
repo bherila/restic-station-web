@@ -182,7 +182,7 @@ function Difference({ what, from, to }: { what: string; from: string; to: string
 
 function Folders({ folders, change }: { folders: string[]; change: ((folders: string[]) => void) | null }) {
     const [added, setAdded] = useState('');
-    const another = useRef<HTMLInputElement>(null);
+    const list = useRef<HTMLUListElement>(null);
     const [problem, setProblem] = useState('');
 
     function add() {
@@ -199,14 +199,14 @@ function Folders({ folders, change }: { folders: string[]; change: ((folders: st
 
     return (
         <div>
-            <ul role="list" aria-label="Folders">
+            <ul role="list" aria-label="Folders" ref={list} tabIndex={-1}>
                 {folders.map((folder) => (
                     <li key={folder} className="flex flex-wrap items-center justify-between gap-x-4 border-b border-ui-line py-2">
                         <span className="min-w-0 wrap-anywhere">{folder}</span>
                         {change && <button type="button" className={button} aria-label={`Remove ${folder}`} onClick={() => {
                             change(folders.filter((one) => one !== folder));
                             // This button goes away.
-                            another.current?.focus();
+                            list.current?.focus();
                         }}>Remove</button>}
                     </li>
                 ))}
@@ -215,7 +215,7 @@ function Folders({ folders, change }: { folders: string[]; change: ((folders: st
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                     <label className="flex min-w-0 grow flex-col gap-1 font-medium">
                         Another folder
-                        <input className={`${field} w-full`} name="another" ref={another} maxLength={1000} placeholder="/home/sam/Pictures" value={added} aria-describedby={problem ? 'folder-problem' : undefined}
+                        <input className={`${field} w-full`} name="another" maxLength={1000} placeholder="/home/sam/Pictures" value={added} aria-describedby={problem ? 'folder-problem' : undefined}
                             onChange={(event) => setAdded(event.target.value)}
                             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
                     </label>
@@ -302,7 +302,7 @@ function Count({ label, from, to, value, optional = false, change }: { label: st
     return (
         <label className="flex min-w-0 flex-col gap-1 font-medium">
             {label}
-            <input type="number" inputMode="numeric" min={Math.min(from, before)} max={Math.max(to, before)} step={1} required={!optional} className={`${field} w-full`} value={value ?? ''}
+            <input type="number" inputMode="numeric" min={value === before ? Math.min(from, before) : from} max={value === before ? Math.max(to, before) : to} step={1} required={!optional} className={`${field} w-full`} value={value ?? ''}
                 onChange={(event) => change(event.target.value === '' ? null : Number(event.target.value))} />
         </label>
     );

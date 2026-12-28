@@ -96,15 +96,18 @@ final class LostAccessTest extends TestCase
 
         $this->active = false;
         $this->assertSame(0, $asked());
-        // While auth-manager can't be asked, nobody has lost anything.
+        // Nor while nobody knows. It costs little to wait.
         $this->active = null;
-        $this->assertSame(1, $asked());
+        $this->assertSame(0, $asked());
         $this->active = true;
-        $this->assertSame(1, $asked());
+        DB::transaction(fn () => Settings::ask($this->person, $other, fake()->uuid(), str_repeat('a', 64), ['name' => 'Letters']));
+        $this->asked = [];
+        $this->assertSame(2, $asked());
+        $this->assertSame(['subject-1'], $this->asked, 'Asked once for each person.');
 
         $this->learn('subject-1')->assertSuccessful();
         $this->assertSame(0, $asked());
-        $this->assertSame('withdrawn', SettingsChange::sole()->status);
+        $this->assertSame(['withdrawn'], SettingsChange::distinct()->pluck('status')->all());
     }
 
     public function test_a_deleted_account_ends_everything_but_the_history(): void

@@ -36,14 +36,18 @@ info:
     - It refuses everything that isn't a name, folders, a schedule or how many backups to keep.
     - It never acts twice on the same `id`. The console offers a change until it gets an answer, and an
       answer can get lost. So the computer writes the `id` down before it applies a change, and what became
-      of it. When it is offered again, it only repeats the answer. That comes before the comparison of
+      of it. An `id` counts only for one connection: another console begins at 1 again. When a change is
+      offered again, the computer only repeats the answer. That comes before the comparison of
       `basedOn`, which no longer fits once the change is applied, and fits again if someone there undid it.
+    - If it stopped after it wrote the `id` down, and doesn't know what became of the change, it answers
+      `applied` if the settings are what was asked for. Otherwise it refuses with `other` and doesn't try again.
     - It waits for a yes there before it uses other folders, keeps fewer backups of any kind, backs up more
       often while older backups are deleted, or changes the schedule again within a day of the last change
       from here while older backups are deleted. Each of these could delete backups, or delete them sooner.
       The pages of the console tell people that this is so.
     - After a yes it fetches the changes again, right before it applies one. It only applies what is still
       there and is what the person saw: others may have taken it back, or may no longer be allowed to ask.
+      One that is gone needs no answer. It can come back, if its asker only had no access for a while.
 
     **Changes to version 1** only add optional fields and new words. Both sides must accept words they
     don't know in `kind`, `status`, `trigger`, `platform` and `problem`.
@@ -191,7 +195,7 @@ paths:
       summary: What people want changed about this computer's backup sets
       description: |
         At most one for each set, the last one that someone asked for. One that isn't here any more was
-        taken back, also when the computer already waits for a yes to it.
+        taken back or has to wait, also when the computer already waits for a yes to it.
       responses:
         '200':
           description: Those that the computer hasn't applied or refused

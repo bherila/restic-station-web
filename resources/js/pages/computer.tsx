@@ -204,7 +204,7 @@ function DestinationRow({ destination: { label, primary, reachable, last, lastGo
 function Disconnect({ computer, changed }: { computer: Computer; changed: () => void }) {
     return (
         <AskFirst className="mt-8" action="Disconnect this computer" yes="Disconnect" no="Keep it" done={changed}
-            question={`Disconnect ${withOwner(computer.name, computer.owner)}? It keeps backing up, but stops reporting here. What it already reported stays.`}
+            question={`Disconnect ${withOwner(computer.name, computer.owner)}? It keeps backing up, but stops reporting here. The history of its backups stays.`}
             run={() => api('delete', '/computers/{id}', { path: { id: computer.id } })} byStatus={{ 403: 'You can’t disconnect this computer any more.' }} />
     );
 }
