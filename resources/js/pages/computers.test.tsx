@@ -99,6 +99,7 @@ test.each<[string, boolean, Partial<Computer>]>([
     ['an unknown result', true, { sets: [set({ lastBackup: { status: 'something_new', startedAt: hoursAgo(2), problem: null } })] }],
     ['a clock ahead', true, { sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(-90), problem: null } })] }],
     ['a copy that failed', true, { sets: [set({ failing: [{ kind: 'copy', destination: 'Spare', status: 'failed', startedAt: hoursAgo(1), problem: null }] })] }],
+    ['a check that found errors', true, { sets: [set({ failing: [{ kind: 'check', destination: 'Office', status: 'failed', startedAt: hoursAgo(1), problem: 'repository_errors' }] })] }],
     ['a bad day before', false, { sets: [set({ days: [...Array<'good'>(12).fill('good'), 'not_good', 'good'] })] }],
     ['a copy overdue', true, { sets: [set({ overdue: [{ kind: 'copy', destination: 'Spare', lastSuccessAt: null }] })] }],
 ])('needs attention exactly when its card marks something: %s', async (_, expected, changes) => {
@@ -128,7 +129,7 @@ test('a good backup doesn’t hide a copy that failed or a damaged repository', 
         { kind: 'check', destination: 'Office', status: 'failed', startedAt: hoursAgo(50), problem: 'repository_errors' },
     ] })] });
 
-    expect(screen.getByText('The last copy to Spare, 3 hours ago, didn’t go well: the storage is full.')).toBeTruthy();
+    expect(screen.getByText('The copy to Spare 3 hours ago didn’t go well: the storage is full.')).toBeTruthy();
     expect(screen.getByText('The check of Office 2 days ago found errors: the repository may be damaged, or part of it couldn’t be read.')).toBeTruthy();
     expect(screen.getByText('Backed up 2 hours ago').querySelector('svg')).toBeNull();
 });

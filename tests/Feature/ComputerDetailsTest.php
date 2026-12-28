@@ -170,6 +170,11 @@ final class ComputerDetailsTest extends TestCase
         // Nothing here says that it is better.
         $this->report([[...$copy, 'status' => 'skipped'], [...$check, 'status' => 'failed', 'problem' => 'repository_locked'], [...$check, 'status' => 'skipped']]);
         $this->assertSame($all, $failing());
+        // Backups go there now, so an old copy says nothing any more.
+        $sets = $this->computer->refresh()->sets;
+        $this->computer->update(['sets' => [array_replace_recursive($sets[0], ['destinations' => [1 => ['primary' => true]]])]]);
+        $this->assertSame([$all[0], $all[2]], $failing());
+        $this->computer->update(['sets' => $sets]);
         $this->report([$copy, $check]);
         $this->assertSame([$all[2]], $failing());
         $this->report([[...$check, 'destinationId' => self::CLOUD]]);

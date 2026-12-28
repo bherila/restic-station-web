@@ -23,8 +23,9 @@ final class Failing
         $copies = $last()->where('kind', 'copy')->where('status', '!=', 'skipped')->pluck('last');
         $checks = $last()->aboutErrors()->pluck('last');
 
-        // Not in one query: MariaDB would read the runs of every computer there is.
-        $this->last = Run::whereIn('computer_id', $computers->modelKeys())->whereIntegerInRaw('id', $copies->concat($checks))->get()
+        // Not in one query: MariaDB would read the runs of every computer there is. Without the good ones, which
+        // can be more than fit into memory.
+        $this->last = Run::whereIn('computer_id', $computers->modelKeys())->whereIntegerInRaw('id', $copies->concat($checks))->where('status', '!=', 'success')->get()
             ->keyBy(fn (Run $run): string => "$run->computer_id $run->kind $run->set_id $run->destination_id")->all();
     }
 
@@ -35,7 +36,7 @@ final class Failing
         foreach ($set['destinations'] as $destination) {
             foreach ($destination['primary'] ? ['check'] : ['copy', 'check'] as $kind) {
                 $run = $this->last["$computer->id $kind ".strtolower($set['id'].' '.$destination['id'])] ?? null;
-                if ($run !== null && $run->status !== 'success') {
+                if ($run !== null) {
                     $failing[] = ['kind' => $kind, 'destination' => $destination['label'], ...$run->summary()];
                 }
             }

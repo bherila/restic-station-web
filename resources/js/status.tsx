@@ -61,7 +61,7 @@ export function Problems({ set }: { set: Set }) {
         ...set.failing.map(({ kind, destination, startedAt, problem }) => {
             const why = problemText(problem);
 
-            return `${kind === 'check' ? `The check of ${destination} ${ago(startedAt)} found errors` : `The last copy to ${destination}, ${ago(startedAt)}, didn’t go well`}${why ? `: ${why}` : ''}.`;
+            return `${kind === 'check' ? `The check of ${destination} ${ago(startedAt)} found errors` : `The copy to ${destination} ${ago(startedAt)} didn’t go well`}${why ? `: ${why}` : ''}.`;
         }),
         ...set.overdue.map(({ kind, destination, lastSuccessAt }) =>
             `${kind === 'backup' ? 'Backup' : 'Copy'} to ${destination} is overdue. ${lastSuccessAt ? `Last success ${ago(lastSuccessAt)}` : 'No success reported'}.`),
