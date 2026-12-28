@@ -228,3 +228,22 @@ test('a refresh that fails keeps an open form, but shows nothing old', async () 
     await screen.findByRole('heading', { name: 'Everyone' });
     expect(screen.getByLabelText<HTMLInputElement>(/^Manager/).checked).toBe(true);
 });
+
+test('an answer that comes late leaves another form open, and nothing is cancelled halfway', async () => {
+    await show(forAlex);
+    const answering = globalThis.fetch;
+    let answer = () => {};
+    vi.stubGlobal('fetch', (address: string, init: RequestInit) => init.method === 'GET' ? answering(address, init)
+        : new Promise((resolve) => { answer = () => resolve(done()); }));
+    edit('Sam Rivera');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('form', { name: 'What Sam Rivera can see' })).toBeTruthy();
+
+    edit('Robin Rivera');
+    fireEvent.click(screen.getByLabelText(/^Manager/));
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('form', { name: 'What Robin Rivera can see' })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^Manager/).checked).toBe(true);
+});

@@ -109,7 +109,8 @@ function Everyone({ people, changed }: { people: Someone[]; changed: (done?: boo
     const names = new Map(people.map(({ id, name }) => [id, name]));
 
     function close(id: number) {
-        setEditing(null);
+        // An answer can come after someone opened another one.
+        setEditing((current) => current === id ? null : current);
         setEdited(id);
     }
 
@@ -218,7 +219,7 @@ function Edit({ person, people, close, changed }: { person: Someone; people: Som
                 <p className="mt-2 text-sm text-ui-fg-muted">They can see it under People, and it’s listed under Changes.</p>
                 <div className="mt-3 flex flex-wrap gap-3">
                     <button type="submit" className={mainButton} aria-disabled={busy}>Save</button>
-                    <button type="button" className={button} onClick={close}>Cancel</button>
+                    <button type="button" className={button} aria-disabled={busy} onClick={() => { if (!busy) { close(); } }}>Cancel</button>
                 </div>
             </div>
             {problem && <p role="alert" className="mt-3 text-ui-alert">{problem}</p>}
