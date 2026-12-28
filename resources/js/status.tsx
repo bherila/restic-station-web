@@ -25,7 +25,7 @@ export function ComputerStatus({ computer }: { computer: Computer }) {
             {computer.partialConfiguration && <p className="mt-3 font-semibold">Some backup sets or destinations may be missing from this report.</p>}
             {computer.moreRuns && <p className="mt-3">History is still arriving. These results may be out of date.</p>}
             {computer.state === 'connected' && computer.overdueKnown === false && !computer.moreRuns && !computer.partialConfiguration && (
-                <p className="mt-3">Whether backups are overdue can’t be told now: this computer’s clock is wrong, or it didn’t say when it reports next.</p>
+                <p className="mt-3">Newly overdue backups go unnoticed now: this computer’s clock is wrong, or it didn’t say when it reports next.</p>
             )}
             {computer.needsAttention && computer.state !== 'disconnected' && !computer.sets.some((set) => set.needsAttention) && (
                 <p className="mt-3 font-semibold text-ui-alert">Something on this computer needs attention. Open Restic Station there to see what.</p>
@@ -36,7 +36,7 @@ export function ComputerStatus({ computer }: { computer: Computer }) {
 
 /**
  * Only a computer that still reports can be doing well now, or be backing up now. And a good backup of long
- * ago is only good enough if we would know that a newer one is missing.
+ * ago isn't good enough while its reports can't show at all that a newer one is missing.
  */
 export function SetStatus({ computer, set }: { computer: Computer; set: Set }) {
     const current = computer.state === 'connected' && !computer.moreRuns && !computer.partialConfiguration && !set.overdue.length && !set.failing.length;

@@ -290,8 +290,9 @@ export interface components {
             /** @description Newer runs are still arriving. The last backup is historical only. */
             moreRuns: boolean;
             /**
-             * @description Whether its last report says enough to tell what is overdue. Otherwise nothing newly overdue is
-             *     listed: its clock is wrong, it didn't say when it reports next, or something is missing or still arriving.
+             * @description False when nothing newly overdue can be noticed: its clock is wrong, it didn't say when it reports
+             *     next, or something is missing or still arriving. What was overdue before is still listed. True doesn't
+             *     promise that all is noticed: that also takes a known schedule, due times and regular contact.
              */
             overdueKnown: boolean;
             /** Format: date-time */

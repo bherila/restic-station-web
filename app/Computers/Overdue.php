@@ -17,7 +17,7 @@ final class Overdue
 {
     private const int GRACE_SECONDS = 7200;
 
-    /** Whether its last report says enough to tell what is missing. */
+    /** Whether its last report lets us notice anything newly overdue. */
     public static function canJudge(Computer $computer): bool
     {
         return ! $computer->partial_configuration && ! $computer->more_runs && $computer->next_contact_by !== null

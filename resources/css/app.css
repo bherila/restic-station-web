@@ -38,7 +38,7 @@
     }
 
     /* Room for the line below when the keyboard scrolls to something at the edge of the window. */
-    a, button, input, select {
+    a, button, input, select, summary {
         scroll-margin-block: 0.5rem;
     }
 

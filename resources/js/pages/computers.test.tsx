@@ -154,7 +154,7 @@ test.each(['connected', 'silent', 'disconnected'] as const)('only a computer tha
 });
 
 test('a good backup gets no check mark when a missing one would go unnoticed', async () => {
-    const overdue = /Whether backups are overdue can’t be told now/;
+    const overdue = /Newly overdue backups go unnoticed now/;
     await showComputers({ ...laptop, overdueKnown: false, sets: [set({ lastBackup: { status: 'success', startedAt: hoursAgo(9000), problem: null } })] });
     expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).toBeNull();
     expect(screen.getByText(overdue)).toBeTruthy();
@@ -166,6 +166,21 @@ test('a good backup gets no check mark when a missing one would go unnoticed', a
         expect(screen.queryByText(overdue)).toBeNull();
         cleanup();
     }
+});
+
+test('what was overdue before is still listed when nothing new can be noticed', async () => {
+    await showComputers({ ...laptop, overdueKnown: false, sets: [set({ overdue: [{ kind: 'backup', destination: 'Office', lastSuccessAt: hoursAgo(9000) }] })] });
+
+    expect(screen.getByText(/Newly overdue backups go unnoticed now/)).toBeTruthy();
+    expect(screen.getByText(/Backup to Office is overdue/)).toBeTruthy();
+});
+
+test('a server that doesn’t know this field yet changes nothing', async () => {
+    const { overdueKnown: _, ...before } = laptop;
+    await showComputers({ ...before, sets: [set({})] } as unknown as typeof laptop);
+
+    expect(screen.queryByText(/go unnoticed/)).toBeNull();
+    expect(screen.getByText('Documents').nextElementSibling!.querySelector('svg')).not.toBeNull();
 });
 
 test('a computer without backup sets says so, once it has reported', async () => {

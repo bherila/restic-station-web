@@ -127,6 +127,16 @@ test('a computer without a report says so', async () => {
     expect(screen.getByText('Nothing yet.')).toBeTruthy();
 });
 
+test('sets that couldn’t be read aren’t reported as none', async () => {
+    await show({ partialConfiguration: true, sets: [] }, [], []);
+    expect(screen.getByText('Its last report lists none.')).toBeTruthy();
+    expect(screen.queryByText('It reported none.')).toBeNull();
+    cleanup();
+
+    await show({ sets: [] }, [], []);
+    expect(screen.getByText('It reported none.')).toBeTruthy();
+});
+
 test('someone else’s computer is not shown', async () => {
     answers.mockImplementation(() => json({}, 404));
     render(<MemoryRouter initialEntries={['/computers/x']}><Routes><Route path="/computers/:id" element={<ComputerPage />} /></Routes></MemoryRouter>);

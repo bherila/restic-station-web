@@ -249,7 +249,7 @@ composer check
 
 That runs the PHP and React tests, the type check, the format check, the API description check, a
 scan for private data, and an audit of the PHP packages. CI runs the same, and repeats the PHP tests
-on MariaDB. It also opens every screen in a browser, on narrow windows, in both themes and with the keyboard:
+on MariaDB. It also opens the main screens in a browser, on narrow windows, in both themes and with the keyboard:
 
 ```sh
 pnpm exec playwright install --only-shell chromium
