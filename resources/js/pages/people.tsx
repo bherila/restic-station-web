@@ -85,7 +85,7 @@ function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: Pe
                     <li key={id} className={row}>
                         <p className="font-semibold wrap-anywhere">{name}</p>
                         <p className="text-sm text-ui-fg-muted">
-                            {manager ? 'A manager. Sees how your backups go, can disconnect your computers, and decides who else sees them.' : 'Looks after you. Sees how your backups go.'}
+                            {manager ? 'A manager. Sees how your backups go, can ask for other settings, can disconnect your computers, and decides who else sees them.' : 'Looks after you. Sees how your backups go, and can ask for other settings.'}
                         </p>
                         {looksAfterYou && !manager && (
                             <AskFirst className="mt-3" action="Stop sharing" yes="Stop sharing" no="Keep sharing" done={changed}
@@ -95,7 +95,7 @@ function SeenBy({ people: { seenBy, everyone }, changed, heading }: { people: Pe
                     </li>
                 ))}
             </ul>
-            <p className="mt-3 text-sm text-ui-fg-muted">Nobody can open your files, delete backups or run anything on your computers from here.</p>
+            <p className="mt-3 text-sm text-ui-fg-muted">Nobody can open your files, delete backups or run anything on your computers from here. Settings only change on a computer that allows it, and it asks there before anything is deleted. Whoever sees such a computer also sees the names of the folders it backs up.</p>
             {everyone === null && !seenBy.some(({ manager }) => manager) && (
                 <p className={`mt-3 ${card}`}>
                     There is no manager yet. Whoever runs this server chooses the first one there, with <code className="wrap-anywhere">php artisan people:manager alex@example.com</code>.
@@ -144,7 +144,7 @@ function Everyone({ people, changed }: { people: Someone[]; changed: (done?: boo
             <h3 className="mt-6 font-semibold">What each role can do</h3>
             <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
                 {[['Uses their own computers', 'Sees and changes only their own.'],
-                    ['Looks after others', 'Also sees chosen people’s computers. Can’t disconnect them.'],
+                    ['Looks after others', 'Also sees chosen people’s computers, and can ask for other settings there. Can’t disconnect them.'],
                     ['Manager', 'Sees everyone’s computers, can disconnect and remove them, invites people, and decides who can see what.']].map(([role, can]) => (
                     <div key={role} className="contents">
                         <dt className="font-medium">{role}</dt>

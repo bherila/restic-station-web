@@ -11,6 +11,7 @@ import { ComputerPage } from './pages/computer';
 import { Computers } from './pages/computers';
 import { NotFound } from './pages/not-found';
 import { People } from './pages/people';
+import { SettingsPage } from './pages/settings';
 import { button } from './styles';
 
 /** The frame around every screen: the menu, who is signed in, and the screen itself. */
@@ -104,6 +105,7 @@ export function Console() {
                         <Route path="/" element={<Computers />} />
                         <Route path="/computers/add" element={<AddComputer />} />
                         <Route path="/computers/:id" element={<ComputerPage />} />
+                        <Route path="/computers/:id/sets/:set" element={<SettingsPage />} />
                         <Route path="/activity" element={<Activity />} />
                         <Route path="/alerts" element={<Alerts />} />
                         <Route path="/people" element={<People />} />

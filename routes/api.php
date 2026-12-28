@@ -7,6 +7,7 @@ use App\Http\Controllers\ConnectionRequestController;
 use App\Http\Controllers\InvitationsController;
 use App\Http\Controllers\MeController;
 use App\Http\Controllers\PeopleController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SignInController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/computers/{id}', [ComputersController::class, 'show'])->whereUuid('id');
     Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
     Route::delete('/computers/{id}/history', [ComputersController::class, 'remove'])->whereUuid('id');
+    Route::put('/computers/{id}/sets/{set}/change', [SettingsController::class, 'store'])->whereUuid(['id', 'set']);
+    Route::delete('/computers/{id}/sets/{set}/change', [SettingsController::class, 'destroy'])->whereUuid(['id', 'set']);
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
 
     Route::get('/activity', ActivityController::class);

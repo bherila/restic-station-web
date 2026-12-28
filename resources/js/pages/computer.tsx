@@ -10,7 +10,7 @@ import { useRefreshed } from '../refreshed';
 import { RunRow } from '../run-row';
 import { ComputerStatus, Problems, SetStatus } from '../status';
 import { card } from '../styles';
-import { ago, dayAndTime, dayStarts, isAhead, platformName, problemText, removeQuestion, removing, scheduleText, withOwner } from '../words';
+import { ago, dayAndTime, dayStarts, isAhead, keepText, platformName, problemText, refusalText, removeQuestion, removing, scheduleText, withOwner } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Destination = Details['destinations'][number];
@@ -52,7 +52,7 @@ function Page({ id }: { id: string }) {
     );
 }
 
-function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed: () => void }) {
+function Contents({ computer, sets, remoteChanges, runs, starts, changed }: Loaded & { changed: () => void }) {
     const navigate = useNavigate();
 
     return (
@@ -66,11 +66,16 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
             {sets.length > 0 && (
                 <>
                     <ul className="mt-3 flex flex-col gap-4" role="list" aria-label="Backup sets">
-                        {computer.sets.map((set, index) => <SetCard key={set.id} computer={computer} set={set} details={sets[index]!} starts={starts} />)}
+                        {computer.sets.map((set, index) => <SetCard key={set.id} computer={computer} set={set} details={sets[index]!} starts={starts} changed={changed} />)}
                     </ul>
                     <div className="mt-3 text-sm text-ui-fg-muted">
                         <DaysLegend />
                         <p className="mt-1">Schedules are in the computer’s time zone. All other times are in yours.</p>
+                        {remoteChanges === false && computer.state !== 'disconnected' && (
+                            <p className="mt-1">
+                                Settings can only be changed on the computer. To allow changes from here, run <code className="wrap-anywhere">restic-station-helper remote-changes allow</code> there.
+                            </p>
+                        )}
                     </div>
                 </>
             )}
@@ -95,7 +100,9 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
     );
 }
 
-function SetCard({ computer, set, details, starts }: { computer: Computer; set: Computer['sets'][number]; details: Details; starts: number[] }) {
+function SetCard({ computer, set, details, starts, changed }: { computer: Computer; set: Computer['sets'][number]; details: Details; starts: number[]; changed: () => void }) {
+    const { settings, change } = details;
+
     return (
         <li className={card}>
             <div className="flex flex-wrap justify-between gap-x-6 gap-y-1">
@@ -118,7 +125,49 @@ function SetCard({ computer, set, details, starts }: { computer: Computer; set: 
             <ul className="mt-4 flex flex-col" role="list" aria-label={`Destinations of ${set.name}`}>
                 {details.destinations.map((destination) => <DestinationRow key={destination.id} destination={destination} />)}
             </ul>
+            {settings && (
+                <dl className="mt-4 grid gap-x-6 gap-y-1 border-t border-ui-line pt-3 text-sm sm:grid-cols-[auto_1fr]">
+                    <dt className="text-ui-fg-muted">Backs up</dt>
+                    <dd className="wrap-anywhere">{settings.folders.join(', ')}</dd>
+                    <dt className="text-ui-fg-muted">Keeps</dt>
+                    <dd>{keepText(settings.keep)}</dd>
+                </dl>
+            )}
+            {change && <WantedChange computer={computer} set={set} change={change} changed={changed} />}
+            {settings && settings.changeable.length > 0 && computer.state !== 'disconnected' && (
+                <p className="mt-3"><a className={link} href={`/computers/${computer.id}/sets/${set.id}`} aria-label={`Change settings of ${set.name}`}>Change settings</a></p>
+            )}
         </li>
+    );
+}
+
+function WantedChange({ computer, set, change, changed }: { computer: Computer; set: Computer['sets'][number]; change: NonNullable<Details['change']>; changed: () => void }) {
+    const { status, askedBy, askedAt, answeredAt } = change;
+    const who = askedBy.you ? 'You' : askedBy.name || 'Someone whose account was deleted';
+    const open = status === 'open' || status === 'waiting';
+
+    return (
+        <div className="mt-4 border-t border-ui-line pt-3 text-sm">
+            <p className="font-semibold wrap-anywhere">
+                {status === 'applied' ? `${who} changed the settings, ${ago(answeredAt!)}` : `${who} asked for other settings, ${ago(askedAt)}`}
+            </p>
+            {status !== 'applied' && (
+                <ul className="mt-1 list-inside list-disc" role="list">
+                    {change.name !== null && <li className="wrap-anywhere">Name: {change.name}</li>}
+                    {change.folders && <li className="wrap-anywhere">Backs up: {change.folders.join(', ')}</li>}
+                    {change.schedule && <li>{scheduleText(change.schedule)}</li>}
+                    {change.keep && <li>Keeps: {keepText(change.keep)}</li>}
+                </ul>
+            )}
+            {status === 'open' && <p className="mt-1">The computer picks it up at its next contact, usually within an hour while it’s awake. Until then it keeps its settings.</p>}
+            {status === 'waiting' && <p className="mt-1">Someone at the computer has to say yes. Until then it keeps its settings.</p>}
+            {status === 'refused' && <p className="mt-1">Nothing changed: {refusalText(change.reason)}.</p>}
+            {open && computer.state !== 'disconnected' && (
+                <AskFirst className="mt-3" action="Take it back" yes="Take it back" no="Leave it" question={`Take back the change of ${set.name}?`} done={changed}
+                    byStatus={{ 409: 'The computer has answered already.' }}
+                    run={() => api('delete', '/computers/{id}/sets/{set}/change', { path: { id: computer.id, set: set.id } })} />
+            )}
+        </div>
     );
 }
 

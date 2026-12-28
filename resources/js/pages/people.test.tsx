@@ -47,8 +47,8 @@ test('everyone sees who can see their computers, and what those people can do', 
     await show(forSam);
 
     expect(rows('Who can see your computers')).toEqual([
-        'Alex RiveraA manager. Sees how your backups go, can disconnect your computers, and decides who else sees them.',
-        'Robin RiveraLooks after you. Sees how your backups go.Stop sharing',
+        'Alex RiveraA manager. Sees how your backups go, can ask for other settings, can disconnect your computers, and decides who else sees them.',
+        'Robin RiveraLooks after you. Sees how your backups go, and can ask for other settings.Stop sharing',
     ]);
     expect(screen.queryByRole('heading', { name: 'Everyone' })).toBeNull();
     expect(screen.queryByText(/There is no manager yet/)).toBeNull();

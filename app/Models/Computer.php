@@ -33,6 +33,7 @@ class Computer extends Model
             'needs_attention' => 'boolean',
             'silent_after_days' => 'integer',
             'partial_configuration' => 'boolean',
+            'remote_changes' => 'boolean',
             'more_runs' => 'boolean',
             'sets' => 'array',
             'work' => 'array',

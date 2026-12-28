@@ -2,12 +2,13 @@
 
 use App\Console\Commands\SendAlerts;
 use App\Models\Invitation;
+use App\Models\SettingsChange;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command(SendAlerts::class)->everyFiveMinutes();
 
-Schedule::command('model:prune', ['--model' => [Invitation::class]])->daily();
+Schedule::command('model:prune', ['--model' => [Invitation::class, SettingsChange::class]])->daily();
 
 // Asks auth-manager whose account was deleted, for App\Auth\CloseAccount.
 Schedule::command('bherila-auth:consume-identity-tombstones')->everyFiveMinutes()->runInBackground()
