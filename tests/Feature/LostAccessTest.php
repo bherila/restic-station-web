@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
@@ -176,6 +177,18 @@ final class LostAccessTest extends TestCase
         Mail::assertSent(AlertsMail::class, 1);
     }
 
+    public function test_only_the_provider_that_someone_comes_from_is_asked_about_them(): void
+    {
+        config(['bherila-auth.provider_identity.enabled' => true]);
+        $this->problem(Computer::factory()->for($this->someone('subject-2', 'alex@example.com', 'elsewhere'))->create());
+        $this->active = false;
+
+        $this->artisan('alerts:send')->assertSuccessful();
+
+        Mail::assertSent(AlertsMail::class, 1);
+        $this->assertSame([], $this->asked);
+    }
+
     public function test_emails_go_out_while_auth_manager_cannot_be_asked(): void
     {
         config(['bherila-auth.provider_identity.enabled' => true]);
@@ -204,9 +217,14 @@ final class LostAccessTest extends TestCase
     {
         $event = collect(app(Schedule::class)->events())->sole(fn (Event $event): bool => str_contains((string) $event->command, 'consume-identity-tombstones'));
 
+        $this->assertSame('*/5 * * * *', $event->expression);
+        $this->assertTrue($event->runInBackground, 'It must not hold up the emails.');
         $this->assertTrue($event->filtersPass($this->app));
         config(['bherila-auth.oauth_client.client_id' => null]);
         $this->assertFalse($event->filtersPass($this->app));
+
+        Log::shouldReceive('warning')->once()->withArgs(fn (string $text): bool => str_starts_with($text, 'Could not end access'));
+        $event->finish($this->app, 1);
     }
 
     private function someone(string $subject, string $email, string $provider = 'auth-manager'): User

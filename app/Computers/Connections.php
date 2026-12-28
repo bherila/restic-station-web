@@ -113,7 +113,7 @@ final class Connections
             $request->update(['computer_id' => $computer->id]);
 
             return $computer;
-        });
+        }, attempts: 3);
     }
 
     /** The computer disconnects itself, or says no while it is still being connected. */

@@ -44,7 +44,7 @@ final class Watch
         $this->write(['finished_at' => now()]);
     }
 
-    /** Whether alerts go out. False as soon as something keeps even one person from getting theirs. */
+    /** Whether alerts go out. False as soon as something keeps even one person who has access from getting theirs. */
     public function isFine(): bool
     {
         $finished = $this->row()->finished_at;

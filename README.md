@@ -225,8 +225,8 @@ On the server:
 3. **Have a service on another server open `/health` every few minutes, and tell you when the answer isn't
    200.** Nobody gets an alert when this server or its scheduler stops, so something else has to notice.
    `/health` answers 200 only when the console looked for problems in the last 40 minutes, has mail
-   settings, and no email has been waiting for more than an hour. Otherwise it answers 503. It says
-   nothing else, and needs no sign-in.
+   settings, and no email has been waiting for more than an hour. Those of people who have no access
+   now don't count. Otherwise it answers 503. It says nothing else, and needs no sign-in.
 
 When emails to someone can't be sent, `php artisan alerts:mute` lists them, and the reason is in
 `storage/logs`. If their mailbox is gone, `php artisan alerts:mute alex@example.com` turns their alerts off.
