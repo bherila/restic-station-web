@@ -36,18 +36,23 @@ final class Overdue
         $successes = Run::whereIn('id', $latest)->get()
             ->keyBy(fn (Run $run) => "$run->kind $run->set_id $run->destination_id");
 
-        $late = array_filter($computer->work ?? [], fn (array $before): bool => $before['late']);
+        // A computer can also correct a success that wasn't one.
+        $known = array_filter($computer->work ?? [], fn (array $before, string $key): bool => ($successes->get($key)?->id ?? 0) <= ($before['successId'] ?? 0),
+            ARRAY_FILTER_USE_BOTH);
+        $late = array_filter($known, fn (array $before): bool => $before['late']);
         if (! self::canJudge($computer)) {
-            return array_filter($late, fn (array $before, string $key): bool => ($successes->get($key)?->id ?? 0) <= ($before['successId'] ?? 0),
-                ARRAY_FILTER_USE_BOTH);
+            // It still says what is scheduled. What it doesn't list is gone, unless the list isn't complete.
+            $scheduled = self::scheduled($computer);
+
+            return array_filter($late, fn (string $key): bool => $scheduled[$key] ?? $computer->partial_configuration, ARRAY_FILTER_USE_KEY);
         }
 
-        $previous = $continuous ? $computer->work : $late;
+        $previous = $continuous ? $known : $late;
         $now = $computer->last_seen_at->getTimestamp();
         $work = [];
         foreach ($computer->sets as $set) {
             // An inactive schedule cannot miss work, but a new success can still resolve an alert.
-            $scheduled = in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true);
+            $scheduled = self::isScheduled($set);
             $primaries = array_filter($set['destinations'], fn ($d) => $d['primary']);
             if (count($primaries) !== 1) {
                 continue;
@@ -56,17 +61,15 @@ final class Overdue
             $primary = $successes->get("backup $id ".strtolower(reset($primaries)['id']));
             $due = isset($set['nextDue']) ? CarbonImmutable::parse($set['nextDue'])->getTimestamp() : null;
             foreach ($set['destinations'] as $destination) {
-                $kind = $destination['primary'] ? 'backup' : 'copy';
-                $key = "$kind $id ".strtolower($destination['id']);
+                $key = self::key($set, $destination);
                 $last = $successes->get($key);
                 $before = $previous[$key] ?? null;
-                if (($before['successId'] ?? null) !== $last?->id) {
-                    $before = null;
-                }
                 $wasLate = $before['late'] ?? false;
 
                 $missing = $destination['primary']
-                    ? (($due !== null && $due <= $sent->timestamp && ($last === null || $last->started_at->timestamp < $due))
+                    // A computer moves the due time as soon as it starts, and back if nothing came of it.
+                    ? (($wasLate && $set['running'])
+                        || ($due !== null && $due <= $sent->timestamp && ($last === null || $last->started_at->timestamp < $due))
                         || ($last === null && ($set['firstBackupOverdue'] ?? false)))
                     // Being reachable again isn't a copy yet.
                     : ($wasLate || (($destination['reachable'] ?? null) === false && $primary?->trigger === 'scheduled'
@@ -91,6 +94,29 @@ final class Overdue
         return $work;
     }
 
+    private static function isScheduled(array $set): bool
+    {
+        return in_array($set['schedule']['kind'], ['everyMinutes', 'hourly', 'daily', 'weekly'], true);
+    }
+
+    /** @return array<string, bool> for all that the computer lists */
+    private static function scheduled(Computer $computer): array
+    {
+        $scheduled = [];
+        foreach ($computer->sets ?? [] as $set) {
+            foreach ($set['destinations'] as $destination) {
+                $scheduled[self::key($set, $destination)] = self::isScheduled($set);
+            }
+        }
+
+        return $scheduled;
+    }
+
+    private static function key(array $set, array $destination): string
+    {
+        return ($destination['primary'] ? 'backup ' : 'copy ').strtolower($set['id'].' '.$destination['id']);
+    }
+
     public function __construct(private readonly array $work) {}
 
     /** @return list<array<string, mixed>> nothing while a run is in progress, which may be the one that is missing */
@@ -104,7 +130,7 @@ final class Overdue
         $work = $this->work;
         foreach ($set['destinations'] as $destination) {
             $kind = $destination['primary'] ? 'backup' : 'copy';
-            $key = $kind.' '.strtolower($set['id'].' '.$destination['id']);
+            $key = self::key($set, $destination);
             if ($work[$key]['late'] ?? false) {
                 $late[] = ['kind' => $kind, 'destination' => $destination['label'], 'lastSuccessAt' => $work[$key]['lastSuccessAt']];
             }
