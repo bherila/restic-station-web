@@ -93,7 +93,7 @@ function Contents({ computer, sets, remoteChanges, runs, starts, changed }: Load
             {computer.owner === null && <p className="mt-8"><a className={link} href="/people">Who can see your computers</a></p>}
             {computer.mayDisconnect && computer.state !== 'disconnected' && <Disconnect computer={computer} changed={changed} />}
             {computer.mayRemove && (
-                <AskFirst className="mt-8" action="Remove this computer" yes="Remove for good" no="Keep it" done={() => void navigate('/')}
+                <AskFirst className="mt-8" action="Remove this computer" yes="Remove for good" no="Keep it" done={() => void navigate('/', { state: { removed: computer.name } })}
                     byStatus={removing} question={removeQuestion(withOwner(computer.name, computer.owner))} run={() => api('delete', '/computers/{id}/history', { path: { id: computer.id } })} />
             )}
         </>

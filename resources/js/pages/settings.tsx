@@ -7,7 +7,7 @@ import { LoadProblem } from '../load-problem';
 import { explain } from '../problems';
 import { useRefreshed } from '../refreshed';
 import { button, card, field, mainButton } from '../styles';
-import { dayStarts, type Keep, keepsFewer, keepText, kindsToKeep, scheduleText } from '../words';
+import { dayStarts, type Keep, deletesSooner, keepsFewer, keepText, kindsToKeep, scheduleText } from '../words';
 
 type Details = ComputerDetails['sets'][number];
 type Wanted = { name: string; folders: string[]; schedule: Details['schedule']; keep: Keep };
@@ -76,6 +76,7 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
     };
     const nothing = Object.keys(changes).length === 0;
     const fewer = keepsFewer(now.keep, wanted.keep);
+    const sooner = deletesSooner(now.schedule, wanted.schedule, wanted.keep);
 
     async function send(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -140,7 +141,9 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
                 {!nothing && (
                     <p className="mt-3">
                         {fewer && <strong className="block">Keeping fewer backups deletes older ones for good.</strong>}
-                        {fewer || changes.folders ? 'Someone at the computer has to say yes first.' : 'The computer does this by itself.'}
+                        {sooner && !fewer && <strong className="block">Backing up more often deletes older backups sooner.</strong>}
+                        {fewer || sooner || changes.folders ? 'Someone at the computer has to say yes first.'
+                            : changes.schedule ? 'The computer does this by itself, but not twice in a short time.' : 'The computer does this by itself.'}
                         {' '}It picks this up at its next contact, usually within an hour while it’s awake. Until then it keeps its settings.
                     </p>
                 )}

@@ -257,6 +257,13 @@ test('each computer leads to its page', async () => {
     expect(screen.getByRole('link', { name: 'sams-laptop' }).getAttribute('href')).toBe(`/computers/${laptop.id}`);
 });
 
+test('says what was removed, and begins there', async () => {
+    answers.mockImplementation(() => json({ data: [] }));
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { removed: 'sams-laptop' } }]}><Computers /></MemoryRouter>);
+    expect(document.activeElement?.textContent).toBe('sams-laptop and its history were removed.');
+    await screen.findByText('No computers yet');
+});
+
 test('a failed request can be tried again', async () => {
     answers.mockImplementationOnce(() => json({}, 500));
     render(<MemoryRouter><Computers /></MemoryRouter>);

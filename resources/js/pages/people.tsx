@@ -300,7 +300,7 @@ function Invite({ invitations, changed }: { invitations: NonNullable<PeopleData[
                                     onClick={() => { if (!busy) { void invite(invitation.email); } }}>Invite again</button>
                                 <AskFirst action="End invitation" label={`End invitation for ${invitation.email}`} yes="End it" no="Keep it"
                                     done={() => { setSent((last) => (last?.email.toLowerCase() === invitation.email ? null : last)); changed(); }}
-                                    question={`End the invitation for ${invitation.email}? The link stops working.${invitation.expiresAt === null ? ' They may get one more email, with a link that doesn’t work either.' : ''}`}
+                                    question={`End the invitation for ${invitation.email}? The link stops working.${invitation.expiresAt === null ? ' They may get one more email, but no link works once this is done. If they have accepted already, they can sign in.' : ''}`}
                                     run={() => api('delete', '/invitations/{id}', { path: { id: invitation.id } })}
                                     byStatus={{ 404: 'It has ended already.', 409: 'They have accepted it, and can sign in now.' }} />
                             </div>

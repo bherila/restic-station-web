@@ -126,6 +126,13 @@ export function keepsFewer(now: Keep, wanted: Keep): boolean {
     return !every(wanted) && (every(now) || kindsToKeep.some((kind) => (now[kind] ?? 0) > (wanted[kind] ?? 0)));
 }
 
+/** More backups in the same time push older ones out sooner, unless every backup is kept. */
+export function deletesSooner(now: Schedule, wanted: Schedule, keep: Keep): boolean {
+    const minutes = ({ kind, minutes }: Schedule) => find({ everyMinutes: minutes ?? 0, hourly: 60, daily: 1440, weekly: 10080 }, kind) ?? 0;
+
+    return kindsToKeep.some((kind) => keep[kind] !== null) && minutes(wanted) < minutes(now);
+}
+
 const refusals: Record<string, string> = {
     changed_there: 'the settings were changed on the computer meanwhile',
     said_no: 'someone at the computer said no',
