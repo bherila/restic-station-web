@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Computer;
 
+use App\Auth\Access;
 use App\Computers\Settings;
 use App\Http\Middleware\ComputerKey;
 use App\Models\Computer;
@@ -15,10 +16,11 @@ use Illuminate\Validation\Rule;
 /** A computer asks what people want changed about it, and says what it did with that. */
 final class SettingsChangesController
 {
-    public function index(Request $request): JsonResponse
+    /** Without those of people whom auth-manager keeps out now. They can come back, so theirs only wait. */
+    public function index(Request $request, Access $access): JsonResponse
     {
         return response()->json(['data' => Settings::current($request->attributes->get('computer'))
-            ->filter(fn (SettingsChange $change): bool => $change->isOpen())->map(fn (SettingsChange $change): array => [
+            ->filter(fn (SettingsChange $change): bool => $change->isOpen() && ! $access->isWithdrawn($change->asker))->map(fn (SettingsChange $change): array => [
                 'id' => $change->id,
                 'setId' => $change->set_id,
                 'basedOn' => $change->based_on,
@@ -37,7 +39,7 @@ final class SettingsChangesController
         DB::transaction(function () use ($request, $id, $answer): void {
             $computer = Computer::whereKey($request->attributes->get('computer')->id)->lockForUpdate()->first();
             abort_if($computer?->key_hash === null, ComputerKey::notConnected());
-            Settings::answer($computer, SettingsChange::whereBelongsTo($computer)->findOrFail($id), $answer['answer'], $answer['reason'] ?? null);
+            Settings::answer($computer, SettingsChange::whereBelongsTo($computer)->lockForUpdate()->findOrFail($id), $answer['answer'], $answer['reason'] ?? null);
         }, attempts: 3);
 
         return response()->noContent();

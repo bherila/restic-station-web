@@ -1,5 +1,5 @@
 import { PageHeader } from 'bwh-ui';
-import { type FormEvent, type ReactNode, useCallback, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { api, type ComputerDetails } from '../api/client';
@@ -15,6 +15,8 @@ type Start = { now: Wanted; first: Wanted; basedOn: string; changeable: string[]
 
 const link = 'inline-flex min-h-11 items-center text-sm underline underline-offset-4';
 const notFound = { 404: 'You can’t see this computer, or it doesn’t exist.' };
+/** In another order they are the same. */
+const sameFolders = (one: string[], other: string[]) => one.every((folder) => other.includes(folder)) && other.every((folder) => one.includes(folder));
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
 export function SettingsPage() {
@@ -70,7 +72,7 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
     const name = wanted.name.trim();
     const changes = {
         ...(name !== now.name && { name }),
-        ...(!same(wanted.folders, now.folders) && { folders: wanted.folders }),
+        ...(!sameFolders(wanted.folders, now.folders) && { folders: wanted.folders }),
         ...(!same(wanted.schedule, now.schedule) && { schedule: wanted.schedule }),
         ...(!same(wanted.keep, now.keep) && { keep: wanted.keep }),
     };
@@ -88,8 +90,13 @@ function Form({ id, set, from }: { id: string; set: string; from: Start }) {
 
             return;
         }
-        if (nothing || wanted.folders.length === 0) {
+        if (nothing || changes.folders?.length === 0) {
             setProblem(nothing ? 'You haven’t changed anything.' : 'A backup set needs at least one folder.');
+
+            return;
+        }
+        if (changes.name && /\p{C}/u.test(changes.name)) {
+            setProblem('The name has a character that can’t be used. Some emoji are made of several, joined by invisible ones.');
 
             return;
         }
@@ -175,6 +182,7 @@ function Difference({ what, from, to }: { what: string; from: string; to: string
 
 function Folders({ folders, change }: { folders: string[]; change: ((folders: string[]) => void) | null }) {
     const [added, setAdded] = useState('');
+    const another = useRef<HTMLInputElement>(null);
     const [problem, setProblem] = useState('');
 
     function add() {
@@ -195,7 +203,11 @@ function Folders({ folders, change }: { folders: string[]; change: ((folders: st
                 {folders.map((folder) => (
                     <li key={folder} className="flex flex-wrap items-center justify-between gap-x-4 border-b border-ui-line py-2">
                         <span className="min-w-0 wrap-anywhere">{folder}</span>
-                        {change && <button type="button" className={button} aria-label={`Remove ${folder}`} onClick={() => change(folders.filter((one) => one !== folder))}>Remove</button>}
+                        {change && <button type="button" className={button} aria-label={`Remove ${folder}`} onClick={() => {
+                            change(folders.filter((one) => one !== folder));
+                            // This button goes away.
+                            another.current?.focus();
+                        }}>Remove</button>}
                     </li>
                 ))}
             </ul>
@@ -203,7 +215,7 @@ function Folders({ folders, change }: { folders: string[]; change: ((folders: st
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                     <label className="flex min-w-0 grow flex-col gap-1 font-medium">
                         Another folder
-                        <input className={`${field} w-full`} name="another" maxLength={1000} placeholder="/home/sam/Pictures" value={added} aria-describedby={problem ? 'folder-problem' : undefined}
+                        <input className={`${field} w-full`} name="another" ref={another} maxLength={1000} placeholder="/home/sam/Pictures" value={added} aria-describedby={problem ? 'folder-problem' : undefined}
                             onChange={(event) => setAdded(event.target.value)}
                             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
                     </label>
@@ -280,12 +292,17 @@ function HowMany({ keep, change }: { keep: Keep; change: (keep: Keep) => void })
     );
 }
 
-/** What someone types stays as it is, also while it isn't a number yet. The form checks it before it is sent. */
+/**
+ * What someone types stays as it is, also while it isn't a number yet. The form checks it before it is sent.
+ * A number that the computer has already may be outside the limits, and must not stop other changes.
+ */
 function Count({ label, from, to, value, optional = false, change }: { label: string; from: number; to: number; value: number | null; optional?: boolean; change: (value: number | null) => void }) {
+    const [before] = useState(value ?? from);
+
     return (
         <label className="flex min-w-0 flex-col gap-1 font-medium">
             {label}
-            <input type="number" inputMode="numeric" min={from} max={to} step={1} required={!optional} className={`${field} w-full`} value={value ?? ''}
+            <input type="number" inputMode="numeric" min={Math.min(from, before)} max={Math.max(to, before)} step={1} required={!optional} className={`${field} w-full`} value={value ?? ''}
                 onChange={(event) => change(event.target.value === '' ? null : Number(event.target.value))} />
         </label>
     );

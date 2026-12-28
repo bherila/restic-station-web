@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Computers\Settings;
 use Database\Factories\ComputerFactory;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
@@ -103,6 +104,11 @@ class Computer extends Model
     /** @return bool whether it was still connected */
     public function disconnect(): bool
     {
-        return $this->disconnected_at === null && $this->update(['key_hash' => null, 'disconnected_at' => now()]);
+        if ($this->disconnected_at !== null) {
+            return false;
+        }
+        Settings::turnedOff($this);
+
+        return $this->update(['key_hash' => null, 'disconnected_at' => now()]);
     }
 }

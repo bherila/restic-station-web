@@ -86,6 +86,7 @@ final class Details
         $wanted = $change?->wanted;
 
         return $change === null ? null : [
+            'id' => $change->id,
             'status' => $change->status,
             'reason' => $change->reason,
             'askedAt' => $change->asked_at->toIso8601ZuluString(),

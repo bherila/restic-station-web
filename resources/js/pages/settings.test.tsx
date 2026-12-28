@@ -15,7 +15,7 @@ const keep = { ...none, daily: 7, monthly: 12 };
 const settings: NonNullable<Details['settings']> = { version: 'a'.repeat(64), folders: ['/home/sam/Documents', '/home/sam/Letters'], keep, changeable: ['name', 'folders', 'schedule', 'keep'] };
 const details = { schedule: { kind: 'daily', minutes: null, minute: 0, hour: 21, weekday: null }, settings, change: null } as unknown as Details;
 const change: NonNullable<Details['change']> = {
-    status: 'open', reason: null, askedAt: '2026-03-01T12:00:00Z', askedBy: { name: 'Alex Rivera', you: false }, answeredAt: null, name: 'Papers', folders: null, schedule: null, keep: null,
+    id: 7, status: 'open', reason: null, askedAt: '2026-03-01T12:00:00Z', askedBy: { name: 'Alex Rivera', you: false }, answeredAt: null, name: 'Papers', folders: null, schedule: null, keep: null,
 };
 const answer = vi.fn<(method: string, address: string, body: unknown) => Response>();
 let set: Details;
@@ -45,8 +45,8 @@ const sent = () => answer.mock.calls.filter(([method]) => method === 'PUT').map(
 
 test('backing up more often needs a yes when older backups are deleted', async () => {
     const each = (kind: 'hourly' | 'daily') => ({ ...details.schedule, kind });
-    expect([deletesSooner(each('daily'), each('hourly'), keep), deletesSooner(each('daily'), each('hourly'), none), deletesSooner(each('hourly'), each('daily'), keep)])
-        .toEqual([true, false, false]);
+    expect([deletesSooner(each('daily'), each('hourly'), keep), deletesSooner(each('daily'), each('hourly'), none), deletesSooner(each('hourly'), each('daily'), keep), deletesSooner({ ...details.schedule, kind: 'lunar' }, each('weekly' as 'daily'), keep)])
+        .toEqual([true, false, false, true]);
     await show();
     type('Name of the backup set', 'Papers');
     expect(changes()).toContain('The computer does this by itself. It');
@@ -111,6 +111,32 @@ test('folders can be added and removed', async () => {
     send();
     await screen.findByText('The computer’s page');
     expect(sent()[0]![1]).toEqual({ basedOn: 'a'.repeat(64), folders: ['/home/sam/Documents', '/home/sam/Pictures'] });
+});
+
+test('the same folders in another order are no change', async () => {
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove /home/sam/Documents' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Another folder'));
+    type('Another folder', '/home/sam/Documents');
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    expect(changes()).toBe('Your changesNone yet.');
+});
+
+test('numbers that the computer has already do not stop other changes', async () => {
+    await show({ schedule: { kind: 'everyMinutes', minutes: 1, minute: null, hour: null, weekday: null }, settings: { ...settings, folders: [], keep: { ...none, daily: 0 } } });
+    type('Name of the backup set', 'Papers');
+    expect((screen.getByRole('button', { name: 'Send changes' }).closest('form')!).checkValidity()).toBe(true);
+    send();
+    await screen.findByText('The computer’s page');
+    expect(sent()[0]![1]).toEqual({ basedOn: settings.version, name: 'Papers' });
+});
+
+test('says what is wrong with a name that cannot be used', async () => {
+    await show();
+    type('Name of the backup set', 'Family 👨‍👩‍👧');
+    send();
+    expect(screen.getByRole('alert').textContent).toContain('The name has a character that can’t be used.');
+    expect(sent()).toEqual([]);
 });
 
 test('a set without a folder is not sent', async () => {

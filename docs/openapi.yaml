@@ -175,6 +175,8 @@ paths:
       description: |
         For everyone who may see the computer. It fetches this at its next contact, and applies or refuses it.
         Whatever could delete backups needs a yes at the computer. This replaces what it hasn't answered yet.
+        A name can't have control characters or invisible ones, and a folder is a whole path that begins with
+        a slash. The same folders in another order are no change.
       parameters:
         - $ref: '#/components/parameters/Id'
         - $ref: '#/components/parameters/SetId'
@@ -244,12 +246,19 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/Invalid'
+  /computers/{id}/sets/{set}/change/{change}:
     delete:
       operationId: takeBackSettings
       summary: Take back a change that the computer hasn't applied or refused yet
       parameters:
         - $ref: '#/components/parameters/Id'
         - $ref: '#/components/parameters/SetId'
+        - name: change
+          in: path
+          required: true
+          description: Its `id`, so that nobody takes back a later one that they haven't seen
+          schema:
+            type: integer
       responses:
         '204':
           description: It won't be applied, unless the computer is just doing that
@@ -260,7 +269,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The computer has answered already
+          description: The computer has answered already, or someone asked for something else meanwhile
           content:
             application/json:
               schema:
@@ -1117,12 +1126,14 @@ components:
       nullable: true
       description: The last change that someone asked for, and what became of it. What would stay as it is, is null.
       additionalProperties: false
-      required: [status, reason, askedAt, askedBy, answeredAt, name, folders, schedule, keep]
+      required: [id, status, reason, askedAt, askedBy, answeredAt, name, folders, schedule, keep]
       properties:
+        id:
+          type: integer
         status:
           type: string
           enum: [open, waiting, applied, refused]
-          description: '`open` until the computer fetched it, and `waiting` while someone at the computer has to say yes'
+          description: '`open` until the computer answers, and `waiting` while someone at the computer has to say yes'
         reason:
           type: string
           nullable: true
@@ -1295,7 +1306,7 @@ components:
           type: integer
         what:
           type: string
-          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, or something newer'
+          description: '`manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, `settings_withdrawn`, or something newer'
         madeAt:
           type: string
           format: date-time

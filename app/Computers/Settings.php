@@ -7,6 +7,8 @@ use App\Models\Computer;
 use App\Models\SettingsChange;
 use App\Models\User;
 use App\People\Reach;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /**
@@ -48,18 +50,47 @@ final class Settings
         Change::note(Change::SETTINGS_ASKED, $by, $computer->user, computer: $computer->name);
     }
 
-    /** @return bool whether there was one that the computer had not answered */
-    public static function withdraw(Computer $computer, string $set): bool
+    /**
+     * @param  ?int  $id  null for whichever there is
+     * @return bool whether there was one that the computer had not answered
+     */
+    public static function withdraw(Computer $computer, string $set, ?int $id = null): bool
     {
-        return SettingsChange::whereBelongsTo($computer)->where('set_id', strtolower($set))
-            ->whereIn('status', [SettingsChange::OPEN, SettingsChange::WAITING])->update(['status' => SettingsChange::WITHDRAWN]) > 0;
+        return SettingsChange::whereBelongsTo($computer)->where('set_id', strtolower($set))->when($id !== null, fn ($query) => $query->whereKey($id))
+            ->whereIn('status', SettingsChange::UNANSWERED)->update(['status' => SettingsChange::WITHDRAWN]) > 0;
     }
 
-    /** Nobody there would ever answer them. */
-    public static function turnedOff(Computer $computer): void
+    /**
+     * Ends what someone asked of computers that they may not see any more. For good: a role that is given
+     * back later must not bring it back. Call it whenever a role or an account ended.
+     */
+    public static function roleEnded(User $asker): void
     {
-        SettingsChange::whereBelongsTo($computer)->whereIn('status', [SettingsChange::OPEN, SettingsChange::WAITING])
-            ->update(['status' => SettingsChange::REFUSED, 'reason' => 'turned_off', 'answered_at' => now()]);
+        SettingsChange::where('asked_by', $asker->id)->whereIn('status', SettingsChange::UNANSWERED)
+            ->whereNotIn('computer_id', Reach::computers($asker)->select('id'))->update(['status' => SettingsChange::WITHDRAWN]);
+    }
+
+    /**
+     * The computer takes no changes any more, or was disconnected. Nobody there would answer the open ones,
+     * and the names of its folders were only known here because of them. Save the computer afterwards.
+     *
+     * @return bool whether one was open
+     */
+    public static function turnedOff(Computer $computer): bool
+    {
+        $computer->sets = $computer->sets === null ? null : array_map(fn (array $set): array => Arr::except($set, 'settings'), $computer->sets);
+        $ended = false;
+        SettingsChange::whereBelongsTo($computer)->where(fn (Builder $query) => $query->whereIn('status', SettingsChange::UNANSWERED)->orWhereJsonContainsKey('wanted->folders'))
+            ->lockForUpdate()->get()->each(function (SettingsChange $change) use (&$ended): void {
+                $change->wanted = Arr::except($change->wanted, 'folders');
+                if ($change->isOpen()) {
+                    $change->fill(['status' => SettingsChange::REFUSED, 'reason' => 'turned_off', 'answered_at' => now()]);
+                    $ended = true;
+                }
+                $change->save();
+            });
+
+        return $ended;
     }
 
     /** What the computer did. It may say so more than once, or about one that was taken back after it had fetched it. */

@@ -28,7 +28,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/computers/{id}', [ComputersController::class, 'update'])->whereUuid('id');
     Route::delete('/computers/{id}/history', [ComputersController::class, 'remove'])->whereUuid('id');
     Route::put('/computers/{id}/sets/{set}/change', [SettingsController::class, 'store'])->whereUuid(['id', 'set']);
-    Route::delete('/computers/{id}/sets/{set}/change', [SettingsController::class, 'destroy'])->whereUuid(['id', 'set']);
+    Route::delete('/computers/{id}/sets/{set}/change/{change}', [SettingsController::class, 'destroy'])->whereUuid(['id', 'set'])->where('change', '\d{1,18}');
     Route::delete('/computers/{id}', [ComputersController::class, 'destroy'])->whereUuid('id');
 
     Route::get('/activity', ActivityController::class);

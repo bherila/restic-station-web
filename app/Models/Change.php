@@ -34,6 +34,8 @@ class Change extends Model
 
     public const string SETTINGS_REFUSED = 'settings_refused';
 
+    public const string SETTINGS_WITHDRAWN = 'settings_withdrawn';
+
     public $timestamps = false;
 
     /** @return array<string, string> */

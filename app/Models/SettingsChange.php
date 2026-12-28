@@ -26,6 +26,9 @@ class SettingsChange extends Model
     /** Taken back, or replaced by a later one. */
     public const string WITHDRAWN = 'withdrawn';
 
+    /** The computer may still apply these. */
+    public const array UNANSWERED = [self::OPEN, self::WAITING];
+
     public $timestamps = false;
 
     /** @return array<string, string> */
@@ -48,7 +51,7 @@ class SettingsChange extends Model
 
     public function isOpen(): bool
     {
-        return in_array($this->status, [self::OPEN, self::WAITING], true);
+        return in_array($this->status, self::UNANSWERED, true);
     }
 
     /** @return Builder<self> The folders in it are nobody's business for longer than this. */

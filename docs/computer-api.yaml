@@ -29,10 +29,21 @@ info:
     2. Before a check-in it fetches what people asked for (`GET /settings-changes`).
     3. It checks each change by the rules of a change made there. A change whose `basedOn` isn't the
        `version` it has now is refused, because someone changed the settings on the computer meanwhile.
-       Whatever could delete backups needs a yes at the computer.
     4. It says what it did (`POST /settings-changes/{id}/answer`), and its next check-in has the new settings.
 
-    A computer must refuse everything that isn't a name, folders, a schedule or how many backups to keep.
+    A computer has to keep to these rules:
+
+    - It refuses everything that isn't a name, folders, a schedule or how many backups to keep.
+    - It never acts twice on the same `id`. The console offers a change until it gets an answer, and an
+      answer can get lost. So the computer writes the `id` down before it applies a change, and what became
+      of it. When it is offered again, it only repeats the answer. That comes before the comparison of
+      `basedOn`, which no longer fits once the change is applied, and fits again if someone there undid it.
+    - It waits for a yes there before it uses other folders, keeps fewer backups of any kind, backs up more
+      often while older backups are deleted, or changes the schedule again within a day of the last change
+      from here while older backups are deleted. Each of these could delete backups, or delete them sooner.
+      The pages of the console tell people that this is so.
+    - After a yes it fetches the changes again, right before it applies one. It only applies what is still
+      there and is what the person saw: others may have taken it back, or may no longer be allowed to ask.
 
     **Changes to version 1** only add optional fields and new words. Both sides must accept words they
     don't know in `kind`, `status`, `trigger`, `platform` and `problem`.
@@ -385,7 +396,8 @@ components:
           type: boolean
           description: |
             Whether someone at the computer allowed changes from the console. When it is false or missing,
-            the console asks for none, and gives up those it still had.
+            the console asks for none, gives up those it still had, and forgets the names of the folders. So a
+            computer that can't read its configuration (`sets: null`) still says true while changes are allowed.
         partialConfiguration:
           type: boolean
           description: |

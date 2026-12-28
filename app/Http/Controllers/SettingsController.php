@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Computers\Settings;
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\User;
 use App\People\Reach;
@@ -30,8 +31,8 @@ final class SettingsController
                     $fail('A folder has to be a whole path that begins with a slash.');
                 }
             }],
-            'schedule' => ['array:kind,minutes,minute,hour,weekday'],
-            'schedule.kind' => ['required_with:schedule', 'string', Rule::in(['everyMinutes', 'hourly', 'daily', 'weekly'])],
+            'schedule' => ['array:kind,minutes,minute,hour,weekday', 'required_array_keys:kind'],
+            'schedule.kind' => ['string', Rule::in(['everyMinutes', 'hourly', 'daily', 'weekly'])],
             'schedule.minutes' => ['required_if:schedule.kind,everyMinutes', 'integer:strict', 'between:5,10080'],
             'schedule.minute' => ['required_if:schedule.kind,hourly,daily,weekly', 'integer:strict', 'between:0,59'],
             'schedule.hour' => ['required_if:schedule.kind,daily,weekly', 'integer:strict', 'between:0,23'],
@@ -52,6 +53,8 @@ final class SettingsController
             $wanted = array_filter(Arr::only($input, Settings::CHANGEABLE), fn (mixed $value, string $what): bool => match ($what) {
                 'name' => $value !== $now['name'],
                 'schedule' => $value != array_filter($now['schedule'], fn (mixed $part): bool => $part !== null),
+                // In another order they are the same folders.
+                'folders' => array_diff($value, $now['settings'][$what]) !== [] || array_diff($now['settings'][$what], $value) !== [],
                 default => $value != $now['settings'][$what],
             }, ARRAY_FILTER_USE_BOTH);
             abort_if($wanted === [], 422, 'Nothing would change.');
@@ -63,12 +66,13 @@ final class SettingsController
     }
 
     /** Takes back what the computer hasn't answered yet. */
-    public function destroy(Request $request, string $id, string $set): Response
+    public function destroy(Request $request, string $id, string $set, string $change): Response
     {
         $seen = Reach::computers($request->user())->findOrFail($id);
-        Reach::locked($request->user(), $seen, function (User $viewer, Computer $computer) use ($set): void {
+        Reach::locked($request->user(), $seen, function (User $viewer, Computer $computer) use ($set, $change): void {
             abort_unless(Reach::computers($viewer)->whereKey($computer->id)->exists(), 403);
-            abort_unless(Settings::withdraw($computer, $set), 409, 'The computer has answered already.');
+            abort_unless(Settings::withdraw($computer, $set, (int) $change), 409, 'The computer has answered already, or someone asked for something else.');
+            Change::note(Change::SETTINGS_WITHDRAWN, $viewer, $computer->user, computer: $computer->name);
         });
 
         return response()->noContent();

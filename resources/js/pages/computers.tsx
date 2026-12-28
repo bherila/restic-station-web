@@ -1,5 +1,6 @@
 import { PageHeader } from 'bwh-ui';
-import { useLocation } from 'react-router';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 
 import { api, type Computer } from '../api/client';
 import { needsAttention } from '../attention';
@@ -20,7 +21,13 @@ async function load(signal: AbortSignal) {
 const focus = (message: HTMLElement | null) => message?.focus();
 
 export function Computers() {
-    const removed = (useLocation().state as { removed?: string } | null)?.removed;
+    const { state } = useLocation() as { state: { removed?: string } | null };
+    const [removed] = useState(state?.removed);
+    const navigate = useNavigate();
+    useEffect(() => {
+        // Said once, and not again after a reload.
+        if (state?.removed) { void navigate('/', { replace: true }); }
+    }, [state, navigate]);
     const { data, problem, reload } = useRefreshed(load);
     const computers = data?.computers;
 

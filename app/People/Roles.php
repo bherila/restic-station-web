@@ -2,6 +2,7 @@
 
 namespace App\People;
 
+use App\Computers\Settings;
 use App\Models\Change;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -57,6 +58,7 @@ final class Roles
             foreach (array_diff($now, $looksAfter) as $old) {
                 $this->end($by, $person, User::withTrashed()->findOrFail($old));
             }
+            Settings::roleEnded($person);
         }, attempts: 3);
     }
 
@@ -66,7 +68,12 @@ final class Roles
         return DB::transaction(function () use ($person, $carerId): bool {
             $carer = $this->lock([$person->id, $carerId])->find($carerId);
 
-            return $carer !== null && $this->end($person, $carer, $person);
+            if ($carer === null || ! $this->end($person, $carer, $person)) {
+                return false;
+            }
+            Settings::roleEnded($carer);
+
+            return true;
         }, attempts: 3);
     }
 

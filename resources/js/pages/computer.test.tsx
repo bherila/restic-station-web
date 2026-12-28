@@ -231,7 +231,7 @@ const settings: Details['settings'] = {
     keep: { last: null, hourly: null, daily: 7, weekly: null, monthly: 12, yearly: null },
 };
 const change: NonNullable<Details['change']> = {
-    status: 'open', reason: null, askedAt: hoursAgo(1), askedBy: { name: 'Alex Rivera', you: false }, answeredAt: null, name: 'Papers', folders: null, schedule: null, keep: null,
+    id: 7, status: 'open', reason: null, askedAt: hoursAgo(1), askedBy: { name: 'Alex Rivera', you: false }, answeredAt: null, name: 'Papers', folders: null, schedule: null, keep: null,
 };
 
 test('settings are shown, and can be changed where the computer allows it', async () => {
@@ -277,5 +277,5 @@ test('a change can be taken back, after a question', async () => {
     answers.mockImplementationOnce(() => new Response(null, { status: 204 }));
     fireEvent.click(screen.getByRole('button', { name: 'Take it back' }));
 
-    await waitFor(() => expect(answers).toHaveBeenCalledWith('DELETE', `/api/v1/computers/${id}/sets/b/change`));
+    await waitFor(() => expect(answers).toHaveBeenCalledWith('DELETE', `/api/v1/computers/${id}/sets/b/change/7`));
 });

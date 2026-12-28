@@ -131,7 +131,7 @@ try {
                     sets: [{ id: 'set', name, lastBackup: last, failing: [], overdue: [{ kind: 'backup', destination: name, lastSuccessAt: null }] }] },
                 remoteChanges: true, sets: [{ schedule: { kind: 'weekly', hour: 1, minute: 0, weekday: 1 }, nextDue: new Date(),
                     settings: { version: 'a', folders: [`/${name}`, '/home'], keep: { last: null, hourly: null, daily: 7, weekly: 4, monthly: 12, yearly: null }, changeable: ['name', 'folders', 'schedule', 'keep'] },
-                    change: { status: 'open', reason: null, askedAt: new Date(), askedBy: { name, you: false }, answeredAt: null, name: `New ${name}`, folders: ['/home'], schedule: { kind: 'hourly', minute: 5 }, keep: { daily: 3 } },
+                    change: { id: 7, status: 'open', reason: null, askedAt: new Date(), askedBy: { name, you: false }, answeredAt: null, name: `New ${name}`, folders: ['/home'], schedule: { kind: 'hourly', minute: 5 }, keep: { daily: 3 } },
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                     destinations: [{ id: 'one', label: name, primary: true, reachable: false, last, lastGoodAt: null, lastCheck: last }] }],
             } } });

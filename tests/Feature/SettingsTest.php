@@ -6,6 +6,7 @@ use App\Models\Change;
 use App\Models\Computer;
 use App\Models\SettingsChange;
 use App\Models\User;
+use App\People\Roles;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +77,7 @@ final class SettingsTest extends TestCase
         $this->assertRequestDescribed('put', '/api/v1/computers/{id}/sets/{set}/change');
         $asked = $this->details();
         $this->assertDescribed($asked, 'get', '/api/v1/computers/{id}');
-        $asked->assertJsonPath('data.sets.0.change', ['status' => 'open', 'reason' => null, 'askedAt' => '2026-03-15T12:00:00Z', 'askedBy' => ['name' => 'Alex Rivera', 'you' => false],
+        $asked->assertJsonPath('data.sets.0.change', ['id' => SettingsChange::sole()->id, 'status' => 'open', 'reason' => null, 'askedAt' => '2026-03-15T12:00:00Z', 'askedBy' => ['name' => 'Alex Rivera', 'you' => false],
             'answeredAt' => null, 'name' => 'Papers', 'folders' => $wanted['folders'], 'schedule' => ['kind' => 'daily', 'minutes' => null, 'minute' => 30, 'hour' => 20, 'weekday' => null], 'keep' => null]);
 
         // Without what stays as it is.
@@ -88,8 +89,8 @@ final class SettingsTest extends TestCase
         $this->travel(5)->minutes();
         $this->assertDescribed($this->answer($id, 'waiting')->assertNoContent(), 'post', self::WANTED.'/{id}/answer');
         $this->assertRequestDescribed('post', self::WANTED.'/{id}/answer');
-        $this->wanted()->assertJsonCount(1, 'data');
-        $this->details()->assertJsonPath('data.sets.0.change.status', 'waiting');
+        $this->wanted()->assertJsonCount(1, 'data')->assertJsonPath('data.0.askedAt', '2026-03-15T12:00:00Z');
+        $this->details()->assertJsonPath('data.sets.0.change.status', 'waiting')->assertJsonPath('data.sets.0.change.askedAt', '2026-03-15T12:00:00Z');
 
         foreach ([1, 2] as $time) {
             $this->answer($id, 'applied')->assertNoContent();
@@ -126,19 +127,24 @@ final class SettingsTest extends TestCase
 
         // Taking back the last one doesn't bring an earlier one back.
         $this->ask(['name' => 'Bills'])->assertNoContent();
-        $this->actingAs($this->sam)->deleteJson($this->address())->assertNoContent();
+        // Not one that they saw before, when someone has asked for something else since.
+        $this->actingAs($this->sam)->deleteJson($this->address().'/'.$second)->assertConflict();
+        $this->wanted()->assertJsonPath('data.0.name', 'Bills');
+        $last = SettingsChange::max('id');
+        $this->actingAs($this->sam)->deleteJson($this->address().'/'.$last)->assertNoContent();
+        $this->assertSame(['settings_withdrawn', $this->sam->id], [Change::latest('id')->first()->what, Change::latest('id')->first()->made_by]);
         $this->wanted()->assertExactJson(['data' => []]);
-        $this->deleteJson($this->address())->assertConflict();
+        $this->deleteJson($this->address().'/'.$last)->assertConflict();
     }
 
     public function test_a_change_can_be_taken_back_until_the_computer_answers(): void
     {
         $address = $this->address();
         $this->ask(['name' => 'Papers']);
-        $this->assertDescribed($this->actingAs($this->sam)->deleteJson($address)->assertNoContent(), 'delete', '/api/v1/computers/{id}/sets/{set}/change');
+        $this->assertDescribed($this->actingAs($this->sam)->deleteJson($address.'/'.SettingsChange::sole()->id)->assertNoContent(), 'delete', '/api/v1/computers/{id}/sets/{set}/change/{change}');
         $this->wanted()->assertExactJson(['data' => []]);
         $this->details()->assertJsonPath('data.sets.0.change', null);
-        $this->assertDescribed($this->deleteJson($address)->assertConflict(), 'delete', '/api/v1/computers/{id}/sets/{set}/change');
+        $this->assertDescribed($this->deleteJson($address.'/'.SettingsChange::sole()->id)->assertConflict(), 'delete', '/api/v1/computers/{id}/sets/{set}/change/{change}');
 
         // A refusal is no news any more.
         $id = SettingsChange::sole()->id;
@@ -157,7 +163,7 @@ final class SettingsTest extends TestCase
         $this->wanted()->assertExactJson(['data' => []]);
         $this->details()->assertJsonPath('data.sets.0.change', null);
         $this->ask(['name' => 'Letters'])->assertNotFound();
-        $this->actingAs($this->alex)->deleteJson($this->address())->assertNotFound();
+        $this->actingAs($this->alex)->deleteJson($this->address().'/'.SettingsChange::sole()->id)->assertNotFound();
 
         $this->ask(['name' => 'Papers'], $this->sam)->assertNoContent();
         $this->wanted()->assertJsonCount(1, 'data');
@@ -165,6 +171,33 @@ final class SettingsTest extends TestCase
         $this->ask(['name' => 'Papers'], $manager)->assertNoContent();
         $manager->delete();
         $this->wanted()->assertExactJson(['data' => []]);
+    }
+
+    public function test_a_change_does_not_come_back_with_a_role(): void
+    {
+        $manager = User::factory()->create(['is_manager' => true]);
+        User::factory()->create(['is_manager' => true]);
+        $roles = app(Roles::class);
+
+        $this->ask(['name' => 'Papers']);
+        $roles->stop($this->sam, $this->alex->id);
+        $roles->change($manager, $this->alex->id, false, [$this->sam->id]);
+        $this->wanted()->assertExactJson(['data' => []]);
+
+        $this->ask(['name' => 'Papers'])->assertNoContent();
+        $roles->change($manager, $this->alex->id, false, []);
+        $roles->change($manager, $this->alex->id, false, [$this->sam->id]);
+        $this->wanted()->assertExactJson(['data' => []]);
+
+        $this->ask(['name' => 'Papers'], $manager)->assertNoContent();
+        $roles->change($manager, $manager->id, false, []);
+        $roles->change(null, $manager->id, true, []);
+        $this->wanted()->assertExactJson(['data' => []]);
+
+        // It stays while they may still see the computer.
+        $this->ask(['name' => 'Papers'])->assertNoContent();
+        $roles->change($manager, $this->alex->id, true, []);
+        $this->wanted()->assertJsonCount(1, 'data');
     }
 
     public function test_a_computer_only_gets_and_answers_its_own(): void
@@ -187,8 +220,57 @@ final class SettingsTest extends TestCase
         $this->wanted()->assertExactJson(['data' => []]);
         $this->details()->assertJsonPath('data.remoteChanges', false)->assertJsonPath('data.sets.0.change.status', 'refused')->assertJsonPath('data.sets.0.change.reason', 'turned_off');
         $this->assertDescribed($this->ask(['name' => 'Letters'])->assertConflict(), 'put', '/api/v1/computers/{id}/sets/{set}/change');
+        $this->assertSame('settings_refused', Change::latest('id')->value('what'));
+        $lines = Change::count();
+        // Such as an odd computer, which still sends them.
         $this->checkIn(['remoteChanges' => false]);
+        $this->assertSame($lines, Change::count());
+        $this->details()->assertJsonPath('data.sets.0.settings', null);
         $this->ask(['name' => 'Letters'])->assertConflict();
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function ends(): array
+    {
+        return ['turned off, with a configuration it can’t read' => [false], 'disconnected' => [true]];
+    }
+
+    #[DataProvider('ends')]
+    public function test_the_names_of_folders_go_with_the_permission(bool $disconnected): void
+    {
+        $this->ask(['folders' => ['/home/sam/Secret'], 'name' => 'Papers']);
+        $this->answer(SettingsChange::sole()->id, 'refused', 'said_no');
+        $this->ask(['folders' => ['/home/sam/Secret']]);
+        $this->answer(SettingsChange::max('id'), 'waiting');
+        $this->travel(1)->hours();
+        $disconnected ? $this->actingAs($this->sam)->deleteJson('/api/v1/computers/'.$this->computer->id)->assertNoContent() : $this->checkIn(['remoteChanges' => false, 'sets' => null]);
+
+        $this->assertStringNotContainsString('sam/', json_encode([DB::table('computers')->get(), DB::table('settings_changes')->get()], JSON_UNESCAPED_SLASHES));
+        $this->details()->assertJsonPath('data.sets.0.settings', null)->assertJsonPath('data.sets.0.change.status', 'refused')
+            ->assertJsonPath('data.sets.0.change.reason', 'turned_off')->assertJsonPath('data.computer.sets.0.name', 'Documents');
+        $this->assertSame('said_no', SettingsChange::orderBy('id')->value('reason'));
+        $this->assertSame($disconnected ? 'disconnected' : 'settings_refused', Change::latest('id')->value('what'));
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function halfSettings(): array
+    {
+        return ['no rule' => [['keep' => []]], 'half a rule' => [['keep' => ['daily' => 1]]], 'an unknown rule' => [['keep' => ['forever' => 1]]], 'a list' => [['keep' => [1, 2, 3, 4, 5, 6]]]];
+    }
+
+    /** @param  array<string, mixed>  $settings */
+    #[DataProvider('halfSettings')]
+    public function test_a_report_that_no_page_could_show_is_not_taken(array $settings): void
+    {
+        $this->report(settings: $settings)->assertUnprocessable();
+        $this->report(['sets' => [['settings' => []] + $this->set(null)]])->assertUnprocessable();
+        $this->details()->assertJsonPath('data.sets.0.settings.keep', self::KEEP);
+    }
+
+    public function test_a_set_without_folders_is_reported_too(): void
+    {
+        $this->checkIn(settings: ['folders' => [], 'changeable' => []]);
+        $this->details()->assertJsonPath('data.sets.0.settings.folders', [])->assertJsonPath('data.sets.0.settings.changeable', []);
     }
 
     public function test_only_what_the_computer_has_now_can_be_changed(): void
@@ -218,6 +300,8 @@ final class SettingsTest extends TestCase
             'a folder in two lines' => [['folders' => ["/home\n/sam"]]],
             'the same folder twice' => [['folders' => ['/home', '/home']]],
             'too many folders' => [['folders' => array_map(fn (int $number): string => "/$number", range(1, 101))]],
+            'an empty schedule' => [['schedule' => []]],
+            'the same folders in another order' => [['folders' => array_reverse(self::SETTINGS['folders'])]],
             'an unknown schedule' => [['schedule' => ['kind' => 'yearly']]],
             'a schedule without its time' => [['schedule' => ['kind' => 'daily', 'hour' => 3]]],
             'an hour that does not exist' => [['schedule' => ['kind' => 'daily', 'hour' => 24, 'minute' => 0]]],
@@ -288,11 +372,29 @@ final class SettingsTest extends TestCase
      */
     private function checkIn(array $changes = [], ?array $settings = []): void
     {
-        $this->withToken(self::KEY)->postJson('/api/computer/v1/check-ins', array_filter($changes + ['remoteChanges' => true], fn (mixed $value): bool => $value !== null) + [
+        $this->report($changes, $settings)->assertNoContent();
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     * @param  ?array<string, mixed>  $settings
+     */
+    private function report(array $changes = [], ?array $settings = []): TestResponse
+    {
+        return $this->withToken(self::KEY)->postJson('/api/computer/v1/check-ins', array_filter($changes + ['remoteChanges' => true], fn (mixed $value, string $what): bool => $value !== null || $what === 'sets', ARRAY_FILTER_USE_BOTH) + [
             'sentAt' => now()->toIso8601ZuluString(), 'nextContactInSeconds' => 3600, 'name' => 'sams-laptop', 'platform' => 'linux', 'version' => '0.2.0',
             'needsAttention' => false, 'runs' => [],
-            'sets' => [['id' => self::SET, 'name' => 'Documents', 'schedule' => ['kind' => 'daily', 'hour' => 1, 'minute' => 0], 'needsAttention' => false, 'running' => false,
-                'destinations' => []] + ($settings === null ? [] : ['settings' => $settings + ['version' => $this->version] + self::SETTINGS])],
-        ])->assertNoContent();
+            'sets' => [$this->set($settings)],
+        ]);
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $settings
+     * @return array<string, mixed>
+     */
+    private function set(?array $settings): array
+    {
+        return ['id' => self::SET, 'name' => 'Documents', 'schedule' => ['kind' => 'daily', 'hour' => 1, 'minute' => 0], 'needsAttention' => false, 'running' => false,
+            'destinations' => []] + ($settings === null ? [] : ['settings' => $settings + ['version' => $this->version] + self::SETTINGS]);
     }
 }

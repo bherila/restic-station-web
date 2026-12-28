@@ -92,8 +92,26 @@ export interface paths {
          * Ask a computer to change one of its backup sets
          * @description For everyone who may see the computer. It fetches this at its next contact, and applies or refuses it.
          *     Whatever could delete backups needs a yes at the computer. This replaces what it hasn't answered yet.
+         *     A name can't have control characters or invisible ones, and a folder is a whole path that begins with
+         *     a slash. The same folders in another order are no change.
          */
         put: operations["askForSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computers/{id}/sets/{set}/change/{change}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
         /** Take back a change that the computer hasn't applied or refused yet */
         delete: operations["takeBackSettings"];
@@ -556,8 +574,9 @@ export interface components {
         };
         /** @description The last change that someone asked for, and what became of it. What would stay as it is, is null. */
         SettingsChange: {
+            id: number;
             /**
-             * @description `open` until the computer fetched it, and `waiting` while someone at the computer has to say yes
+             * @description `open` until the computer answers, and `waiting` while someone at the computer has to say yes
              * @enum {string}
              */
             status: "open" | "waiting" | "applied" | "refused";
@@ -638,7 +657,7 @@ export interface components {
         };
         Change: {
             id: number;
-            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, or something newer */
+            /** @description `manager`, `not_manager`, `looked_after`, `not_looked_after`, `connected`, `disconnected`, `closed`, `joined`, `removed`, `settings_asked`, `settings_applied`, `settings_refused`, `settings_withdrawn`, or something newer */
             what: string;
             /** Format: date-time */
             madeAt: string;
@@ -989,6 +1008,8 @@ export interface operations {
             path: {
                 id: components["parameters"]["Id"];
                 set: components["parameters"]["SetId"];
+                /** @description Its `id`, so that nobody takes back a later one that they haven't seen */
+                change: number;
             };
             cookie?: never;
         };
@@ -1004,7 +1025,7 @@ export interface operations {
             401: components["responses"]["SignedOut"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The computer has answered already */
+            /** @description The computer has answered already, or someone asked for something else meanwhile */
             409: {
                 headers: {
                     [name: string]: unknown;

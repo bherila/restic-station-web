@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { Computer, Connection } from '../api/client';
@@ -259,9 +259,13 @@ test('each computer leads to its page', async () => {
 
 test('says what was removed, and begins there', async () => {
     answers.mockImplementation(() => json({ data: [] }));
-    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { removed: 'sams-laptop' } }]}><Computers /></MemoryRouter>);
+    const State = () => <output>{JSON.stringify(useLocation().state)}</output>;
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { removed: 'sams-laptop' } }]}><Computers /><State /></MemoryRouter>);
     expect(document.activeElement?.textContent).toBe('sams-laptop and its history were removed.');
     await screen.findByText('No computers yet');
+    screen.getByText('sams-laptop and its history were removed.');
+    // So it isn't said again after a reload.
+    expect(screen.getByText('null')).toBeTruthy();
 });
 
 test('a failed request can be tried again', async () => {

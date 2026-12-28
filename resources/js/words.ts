@@ -126,9 +126,9 @@ export function keepsFewer(now: Keep, wanted: Keep): boolean {
     return !every(wanted) && (every(now) || kindsToKeep.some((kind) => (now[kind] ?? 0) > (wanted[kind] ?? 0)));
 }
 
-/** More backups in the same time push older ones out sooner, unless every backup is kept. */
+/** More backups in the same time push older ones out sooner, unless every backup is kept. An unknown schedule counts as a rare one. */
 export function deletesSooner(now: Schedule, wanted: Schedule, keep: Keep): boolean {
-    const minutes = ({ kind, minutes }: Schedule) => find({ everyMinutes: minutes ?? 0, hourly: 60, daily: 1440, weekly: 10080 }, kind) ?? 0;
+    const minutes = ({ kind, minutes }: Schedule) => find({ everyMinutes: minutes ?? 0, hourly: 60, daily: 1440, weekly: 10080 }, kind) ?? Infinity;
 
     return kindsToKeep.some((kind) => keep[kind] !== null) && minutes(wanted) < minutes(now);
 }
@@ -203,6 +203,7 @@ export function changeText({ what, madeAt, madeBy, person, carer, computer }: Ch
         settings_asked: `${computer} was asked to change its settings`,
         settings_applied: `${computer} changed its settings as asked`,
         settings_refused: `${computer} didn’t change its settings`,
+        settings_withdrawn: `${computer} was no longer asked to change its settings`,
     };
     return {
         title: find(words, what) ?? 'Something changed that this page doesn’t know yet',

@@ -128,7 +128,7 @@ function SetCard({ computer, set, details, starts, changed }: { computer: Comput
             {settings && (
                 <dl className="mt-4 grid gap-x-6 gap-y-1 border-t border-ui-line pt-3 text-sm sm:grid-cols-[auto_1fr]">
                     <dt className="text-ui-fg-muted">Backs up</dt>
-                    <dd className="wrap-anywhere">{settings.folders.join(', ')}</dd>
+                    <dd className="wrap-anywhere">{settings.folders.join(', ') || 'No folders'}</dd>
                     <dt className="text-ui-fg-muted">Keeps</dt>
                     <dd>{keepText(settings.keep)}</dd>
                 </dl>
@@ -164,8 +164,8 @@ function WantedChange({ computer, set, change, changed }: { computer: Computer; 
             {status === 'refused' && <p className="mt-1">Nothing changed: {refusalText(change.reason)}.</p>}
             {open && computer.state !== 'disconnected' && (
                 <AskFirst className="mt-3" action="Take it back" yes="Take it back" no="Leave it" question={`Take back the change of ${set.name}?`} done={changed}
-                    byStatus={{ 409: 'The computer has answered already.' }}
-                    run={() => api('delete', '/computers/{id}/sets/{set}/change', { path: { id: computer.id, set: set.id } })} />
+                    byStatus={{ 409: 'The computer has answered already, or someone asked for something else.' }}
+                    run={() => api('delete', '/computers/{id}/sets/{set}/change/{change}', { path: { id: computer.id, set: set.id, change: change.id } })} />
             )}
         </div>
     );

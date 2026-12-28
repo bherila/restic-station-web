@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Alerts\Email;
+use App\Computers\Settings;
 use App\Mail\AlertsMail;
 use App\Models\Alert;
 use App\Models\Change;
 use App\Models\Computer;
 use App\Models\ConnectionRequest;
 use App\Models\Run;
+use App\Models\SettingsChange;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -81,6 +83,28 @@ final class LostAccessTest extends TestCase
                 ], $this->deleted),
             ]),
         ]);
+    }
+
+    public function test_what_someone_asked_of_a_computer_waits_without_access_and_ends_with_the_account(): void
+    {
+        config(['bherila-auth.provider_identity.enabled' => true]);
+        $other = Computer::factory()->for($this->someone('subject-2', 'alex@example.com'))->create(['key_hash' => hash('sha256', $key = 'rsc_'.str_repeat('e', 43))]);
+        $this->person->forceFill(['is_manager' => true])->save();
+        DB::transaction(fn () => Settings::ask($this->person, $other, fake()->uuid(), str_repeat('a', 64), ['name' => 'Papers']));
+        $asked = fn (): int => count($this->withToken($key)->getJson('/api/computer/v1/settings-changes')->assertOk()->json('data'));
+        $this->assertSame(1, $asked());
+
+        $this->active = false;
+        $this->assertSame(0, $asked());
+        // While auth-manager can't be asked, nobody has lost anything.
+        $this->active = null;
+        $this->assertSame(1, $asked());
+        $this->active = true;
+        $this->assertSame(1, $asked());
+
+        $this->learn('subject-1')->assertSuccessful();
+        $this->assertSame(0, $asked());
+        $this->assertSame('withdrawn', SettingsChange::sole()->status);
     }
 
     public function test_a_deleted_account_ends_everything_but_the_history(): void

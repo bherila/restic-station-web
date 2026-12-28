@@ -7,6 +7,7 @@ use App\Computers\Reconnected;
 use App\Computers\Settings;
 use App\Computers\Text;
 use App\Http\Middleware\ComputerKey;
+use App\Models\Change;
 use App\Models\Computer;
 use App\Models\Run;
 use Carbon\CarbonImmutable;
@@ -62,12 +63,12 @@ final class CheckInController
             'sets.*.running' => ['required', 'boolean:strict'],
             'sets.*.firstBackupOverdue' => ['boolean:strict'],
             'sets.*.nextDue' => ['nullable', ...$time],
-            'sets.*.settings' => ['array'],
-            'sets.*.settings.version' => ['required_with:sets.*.settings', 'string', 'regex:/^[a-f0-9]{64}$/D'],
-            'sets.*.settings.folders' => ['required_with:sets.*.settings', 'array', self::folders(...)],
-            'sets.*.settings.keep' => ['required_with:sets.*.settings', 'array'],
+            'sets.*.settings' => ['array', 'required_array_keys:version,folders,keep,changeable'],
+            'sets.*.settings.version' => ['string', 'regex:/^[a-f0-9]{64}$/D'],
+            'sets.*.settings.folders' => ['array', self::folders(...)],
+            'sets.*.settings.keep' => ['array', 'required_array_keys:'.implode(',', Settings::KEEP)],
             ...array_fill_keys(array_map(fn (string $what): string => "sets.*.settings.keep.$what", Settings::KEEP), $count),
-            'sets.*.settings.changeable' => ['present_with:sets.*.settings', 'array', 'list', 'max:20', self::words(...)],
+            'sets.*.settings.changeable' => ['array', 'list', 'max:20', self::words(...)],
             'sets.*.destinations' => ['present', 'array'],
             'sets.*.destinations.*.id' => ['required', 'uuid'],
             'sets.*.destinations.*.label' => $text,
@@ -120,8 +121,8 @@ final class CheckInController
                 // Unknown now: the names stay, and nothing claims to be running.
                 'sets' => $sets ?? array_map(fn (array $set): array => [...$set, 'running' => false], $computer->sets ?? []),
             ]);
-            if (! $computer->remote_changes) {
-                Settings::turnedOff($computer);
+            if (! $computer->remote_changes && Settings::turnedOff($computer)) {
+                Change::note(Change::SETTINGS_REFUSED, null, $computer->user, computer: $computer->name);
             }
             $names = $computer->names();
             $runs = array_map(fn (array $run): array => $this->row($computer, $names, $run), $report['runs']);
