@@ -248,7 +248,7 @@ final class LostAccessTest extends TestCase
         config(['bherila-auth.oauth_client.client_id' => null]);
         $this->assertFalse($event->filtersPass($this->app));
 
-        Log::shouldReceive('warning')->once()->withArgs(fn (string $text): bool => str_starts_with($text, 'Could not end access'));
+        Log::shouldReceive('warning')->once()->withArgs(fn (string $text): bool => str_starts_with($text, 'Something went wrong with accounts that auth-manager deleted'));
         $event->finish($this->app, 1);
     }
 

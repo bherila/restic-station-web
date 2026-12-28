@@ -518,7 +518,7 @@ components:
     Computer:
       type: object
       additionalProperties: false
-      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, needsAttention, sets]
+      required: [id, name, platform, version, state, silentAfterDays, connectedAt, lastSeenAt, partialConfiguration, moreRuns, overdueKnown, needsAttention, sets]
       properties:
         id:
           type: string
@@ -548,6 +548,12 @@ components:
         moreRuns:
           type: boolean
           description: Newer runs are still arriving. The last backup is historical only.
+        overdueKnown:
+          type: boolean
+          description: |
+            False when nothing newly overdue can be noticed: its clock is wrong, it didn't say when it reports
+            next, or something is missing or still arriving. What was overdue before is still listed. True doesn't
+            promise that all is noticed: that also takes a known schedule, due times and regular contact.
         lastSeenAt:
           type: string
           format: date-time

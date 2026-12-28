@@ -1,4 +1,4 @@
-// After pnpm build, run with Node and Playwright (Chromium) available.
+// After pnpm build, run with pnpm test:layout. It needs Playwright's Chromium, or another one in CHROMIUM_PATH.
 // Uses the compiled app against synthetic fixtures, with no network or real console.
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -110,7 +110,7 @@ try {
                     id: status, name, overdue: [], failing: [{ kind: 'copy', destination: name, status, startedAt: new Date(), problem: 'storage_full' }], lastBackup: { status, startedAt: new Date(), problem: 'password_unreadable' },
                     days: ['good', 'not_good', 'none', 'unknown', ...Array(10).fill('good')],
                 })),
-            }, { name: 'Good', platform: 'linux', version: '1', id: 'two', state: 'connected', lastSeenAt: new Date(), sets: [] }] } });
+            }, { name: 'Good', platform: 'linux', version: '1', id: 'two', state: 'connected', overdueKnown: false, lastSeenAt: new Date(), sets: [] }] } });
             const last = { status: 'failed', startedAt: new Date(), problem: 'repository_errors' };
             if (path === '/api/v1/computers/one') return route.fulfill({ json: { data: {
                 computer: { name, platform: 'linux', version: '1', id: 'one', state: 'connected', connectedAt: new Date(), lastSeenAt: new Date(),
@@ -162,6 +162,11 @@ try {
         await page.getByRole('link', { name: 'All activity of this computer' }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        // Side by side they would read as one, on a wide screen too.
+        await page.setViewportSize({ width: 1280, height: 740 });
+        const bottom = await page.getByRole('link', { name: 'All activity of this computer' }).evaluate((link) => link.getBoundingClientRect().bottom);
+        assert.ok(await page.getByRole('button', { name: 'Disconnect this computer' }).evaluate((button) => button.getBoundingClientRect().top) >= bottom + 16);
+        await page.setViewportSize({ width, height: 740 });
         // The four kinds of day differ in height, not only in colour.
         const heights = await page.getByRole('img').locator('span').evaluateAll((bars) => bars.slice(0, 4).map((bar) => bar.getBoundingClientRect().height));
         assert.equal(new Set(heights).size, 4);
@@ -177,7 +182,7 @@ try {
         // Every screen in both themes, and paper is always light.
         for (const colorScheme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme });
-            for (const [address, text] of [['/', 'Add a computer'], ['/activity', 'Show older'], ['/alerts', 'Send a test'], ['/computers/one', 'Recent activity'], ['/computers/add', 'Find computer']]) {
+            for (const [address, text] of [['/', 'Last 14 days'], ['/activity', 'Show older'], ['/alerts', 'Send a test'], ['/computers/one', 'Recent activity'], ['/computers/add', 'Find computer']]) {
                 await page.goto('https://console.example.test' + address);
                 await page.getByText(text).first().waitFor();
                 const { read, faint, page: back } = await page.evaluate(tooFaint);
@@ -185,16 +190,33 @@ try {
                 assert.ok(read > 8);
                 assert.equal(back[0] > 128, colorScheme === 'light');
 
-                const controls = [];
-                for (;;) {
-                    await page.keyboard.press('Tab');
-                    const { name: control, shown, body } = await page.evaluate(showsFocus);
-                    if (body) break;
-                    // The first link of all has a frame of its own.
-                    if (controls.push(control) > 1) assert.ok(shown, `${colorScheme} ${address}: ${control}`);
-                    assert.ok(controls.length < 60);
+                const found = [];
+                // Backwards too, and in a low window, where nearly every control is scrolled to.
+                for (const [key, height] of [['Tab', 740], ['Shift+Tab', 740], ['Tab', 300], ['Shift+Tab', 300]]) {
+                    await page.setViewportSize({ width, height });
+                    const controls = [];
+                    await page.evaluate(() => { window.first = null; });
+                    // Once round. The browser may pass its own controls on the way, or not.
+                    for (let presses = 0; ; presses++) {
+                        assert.ok(presses < 60);
+                        await page.keyboard.press(key);
+                        const { name: control, shown, body } = await page.evaluate(showsFocus);
+                        if (body) continue;
+                        if (await page.evaluate(() => document.activeElement === (window.first ??= document.activeElement)) && controls.length) break;
+                        controls.push(control);
+                        const where = `${colorScheme} ${address} ${key} ${height}: ${control}`;
+                        // The first link of all has a frame of its own.
+                        if (control !== 'A Skip to main content') assert.ok(shown, where);
+                        // The line around it is in the window too, after the keyboard has scrolled there.
+                        assert.ok(await page.evaluate(() => {
+                            const { top, bottom } = document.activeElement.getBoundingClientRect();
+                            return top >= 4 && bottom <= innerHeight - 4;
+                        }), `${where} is at the edge`);
+                    }
+                    found.push(controls.length);
                 }
-                assert.ok(controls.length > 4, controls.join());
+                assert.ok(found[0] > 4 && found.every((count) => count === found[0]), found.join());
+                await page.setViewportSize({ width, height: 740 });
             }
         }
         assert.ok(await page.evaluate(() => {

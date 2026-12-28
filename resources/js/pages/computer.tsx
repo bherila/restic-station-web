@@ -59,7 +59,8 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
             <ComputerStatus computer={computer} />
 
             <h2 className="mt-8 text-lg font-semibold">Backup sets</h2>
-            {sets.length === 0 && <p className={`mt-3 ${card}`}>{computer.lastSeenAt === null ? 'They show up here with its first report.' : 'It reported none.'}</p>}
+            {sets.length === 0 && <p className={`mt-3 ${card}`}>{computer.lastSeenAt === null ? 'They show up here with its first report.'
+                : computer.partialConfiguration ? 'Its last report lists none.' : 'It reported none.'}</p>}
             {sets.length > 0 && (
                 <>
                     <ul className="mt-3 flex flex-col gap-4" role="list" aria-label="Backup sets">
@@ -78,7 +79,7 @@ function Contents({ computer, sets, runs, starts, changed }: Loaded & { changed:
                     <ul className={`mt-3 ${card} py-2`} role="list" aria-label="Recent activity">
                         {runs.map((run) => <RunRow key={run.id} run={run} computer={false} />)}
                     </ul>
-                    <a className={`mt-2 ${link}`} href={`/activity?computer=${computer.id}`}>All activity of this computer</a>
+                    <p className="mt-2"><a className={link} href={`/activity?computer=${computer.id}`}>All activity of this computer</a></p>
                 </>
             )}
 

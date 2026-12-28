@@ -24,7 +24,7 @@ const details: Details = {
     destinations: [destination],
 };
 const computer: ComputerDetails['computer'] = {
-    id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, partialConfiguration: false, silentAfterDays: null,
+    id, name: 'sams-laptop', platform: 'macos', version: '0.1.7', state: 'connected', moreRuns: false, overdueKnown: true, partialConfiguration: false, silentAfterDays: null,
     connectedAt: hoursAgo(100), lastSeenAt: hoursAgo(1), needsAttention: false,
     sets: [{ id: 'b', name: 'Documents', needsAttention: false, running: false, overdue: [], failing: [], lastBackup: good }],
 };
@@ -125,6 +125,16 @@ test('a computer without a report says so', async () => {
 
     expect(screen.getByText('They show up here with its first report.')).toBeTruthy();
     expect(screen.getByText('Nothing yet.')).toBeTruthy();
+});
+
+test('sets that couldn’t be read aren’t reported as none', async () => {
+    await show({ partialConfiguration: true, sets: [] }, [], []);
+    expect(screen.getByText('Its last report lists none.')).toBeTruthy();
+    expect(screen.queryByText('It reported none.')).toBeNull();
+    cleanup();
+
+    await show({ sets: [] }, [], []);
+    expect(screen.getByText('It reported none.')).toBeTruthy();
 });
 
 test('someone else’s computer is not shown', async () => {

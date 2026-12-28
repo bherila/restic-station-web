@@ -289,6 +289,12 @@ export interface components {
             partialConfiguration: boolean;
             /** @description Newer runs are still arriving. The last backup is historical only. */
             moreRuns: boolean;
+            /**
+             * @description False when nothing newly overdue can be noticed: its clock is wrong, it didn't say when it reports
+             *     next, or something is missing or still arriving. What was overdue before is still listed. True doesn't
+             *     promise that all is noticed: that also takes a known schedule, due times and regular contact.
+             */
+            overdueKnown: boolean;
             /** Format: date-time */
             lastSeenAt: string | null;
             /** @description What the computer itself said at its last check-in. It can be true when every set is fine. */

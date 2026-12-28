@@ -54,7 +54,7 @@ final class PagesTest extends TestCase
 
         foreach ([$console, $plain] as $page) {
             // Neither deferred nor a module, which would run too late.
-            $this->assertStringContainsString('<script src="'.asset('theme.js').'"></script>', strstr($page, '</head>', true));
+            $this->assertStringContainsString('<script src="'.asset('theme.js').'?v='.hash('crc32b', file_get_contents(public_path('theme.js'))).'"></script>', strstr($page, '</head>', true));
             $this->assertStringContainsString('<meta name="color-scheme" content="light dark">', $page);
         }
     }

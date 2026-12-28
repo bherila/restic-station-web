@@ -10,6 +10,7 @@
         "dev": "vite",
         "scan-sensitive": "node scripts/scan-sensitive.mjs",
         "test": "vitest run",
+        "test:layout": "node tests/layout.mjs",
         "type-check": "tsc --noEmit"
     },
     "dependencies": {
@@ -30,6 +31,7 @@
         "jsdom": "^31.3.0",
         "laravel-vite-plugin": "^3.2.2",
         "openapi-typescript": "^7.13.0",
+        "playwright": "1.63.0",
         "tailwindcss": "^4.3.5",
         "typescript": "^5.9.3",
         "vite": "^8.4.6",
