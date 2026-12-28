@@ -617,6 +617,20 @@ final class AlertsTest extends TestCase
         $this->assertMailSays('Solved:');
     }
 
+    public function test_a_partial_list_does_not_end_overdue_work_that_it_leaves_out(): void
+    {
+        $this->makeOverdue();
+        $all = $this->sets;
+        $this->sets = [];
+        $this->more = ['sentAt' => now()->toIso8601ZuluString(), 'partialConfiguration' => true];
+        $this->report();
+        $this->sets = $all;
+        $this->hour();
+
+        $this->asOwner()->getJson('/api/v1/computers')->assertJsonPath('data.0.sets.0.overdue.0.destination', 'Office');
+        $this->assertSame([], $this->news());
+    }
+
     public function test_overdue_work_ends_when_nothing_is_due_or_its_set_is_gone(): void
     {
         $this->makeOverdue();
@@ -717,7 +731,7 @@ final class AlertsTest extends TestCase
     }
 
     #[TestWith([12, []])]
-    #[TestWith([1, ['moreRuns' => true]])]
+    #[TestWith([0, ['moreRuns' => true]])]
     public function test_work_that_is_not_overdue_yet_starts_anew(int $gap, array $weak): void
     {
         $this->makeOverdue(hours: 1);
