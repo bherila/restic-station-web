@@ -177,6 +177,10 @@ History stays when a computer is disconnected, or when its backup set or destina
 stay too, except in what arrived before this screen existed. A run dated later than it arrived, from a
 clock that was ahead, is listed where it arrived.
 
+A computer that is disconnected and connected again goes on with its own history, under **Computers** and here.
+The console knows it by what it sends first: its whole history once more. If that isn't exactly what was known,
+for example because the computer's history was deleted, both stay listed.
+
 ## Alerts
 
 Someone gets an email when, on one of their computers:

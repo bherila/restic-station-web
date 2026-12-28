@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\ChecksDescription;
 use Tests\TestCase;
 
@@ -72,6 +73,90 @@ final class CheckInTest extends TestCase
 
         $this->assertSame(['success', 'warning'], Run::orderBy('id')->pluck('status')->all());
         $this->assertNull(Run::where('run_id', 'second')->sole()->problem);
+    }
+
+    public function test_a_computer_that_is_connected_again_goes_on_with_its_history(): void
+    {
+        $history = [self::backup(['id' => 'first', 'bytesAdded' => 5]), self::backup(['id' => 'second', 'status' => 'failed']), self::backup(['id' => 'third'])];
+        $this->checkIn(['runs' => $history]);
+        $ids = Run::orderBy('id')->pluck('id')->all();
+        // With the same history, but one belongs to someone else, and one still reports.
+        $theirs = Computer::factory()->create(['disconnected_at' => now(), 'key_hash' => null]);
+        $clone = Computer::factory()->for($this->computer->user)->create();
+        foreach ([$theirs, $clone] as $other) {
+            Run::each(fn (Run $run) => $run->computer_id === $this->computer->id ? Run::create(['computer_id' => $other->id] + $run->replicate()->getAttributes()) : null);
+        }
+
+        $again = $this->connectAgain(silentAfterDays: 14);
+        // It may have nothing to tell at first.
+        $this->checkIn(['runs' => []])->assertNoContent();
+        $this->assertModelExists($this->computer);
+        $history[1]['status'] = 'warning';
+        $this->checkIn(['runs' => array_slice($history, 0, 2), 'moreRuns' => true])->assertNoContent();
+        $this->checkIn(['runs' => [$history[2], self::backup(['id' => 'fourth'])]])->assertNoContent();
+
+        $this->assertModelMissing($this->computer);
+        $this->assertSame([['first', 'success'], ['second', 'warning'], ['third', 'success'], ['fourth', 'success']],
+            $again->runs()->orderBy('id')->get()->map(fn (Run $run): array => [$run->run_id, $run->status])->all());
+        $this->assertSame($ids, $again->runs()->orderBy('id')->limit(3)->pluck('id')->all(), 'In the order in which they ended.');
+        $this->assertSame(14, $again->refresh()->silent_after_days);
+        $this->assertSame([3, 3], [$theirs->runs()->count(), $clone->runs()->count()]);
+        $this->actingAs($again->user)->getJson('/api/v1/activity')->assertJsonCount(7, 'data');
+    }
+
+    /** @param  list<array<string, mixed>>  $runs */
+    #[DataProvider('otherHistories')]
+    public function test_a_computer_with_another_history_is_another_computer(array $runs): void
+    {
+        $this->checkIn(['runs' => [self::backup(['id' => 'first', 'bytesAdded' => 5]), self::backup(['id' => 'second']), self::backup(['id' => 'third'])]]);
+        $again = $this->connectAgain();
+
+        $this->checkIn(['runs' => $runs])->assertNoContent();
+
+        $this->assertSame(3, $this->computer->runs()->count());
+        $this->assertSame(count($runs), $again->runs()->count());
+        // Later reports are its own, whatever is in them.
+        $this->checkIn(['runs' => [self::backup(['id' => 'first', 'bytesAdded' => 5])]])->assertNoContent();
+        $this->assertModelExists($this->computer);
+    }
+
+    /** @return array<string, array{list<array<string, mixed>>}> */
+    public static function otherHistories(): array
+    {
+        $first = self::backup(['id' => 'first', 'bytesAdded' => 5]);
+
+        return [
+            'another size' => [[self::backup(['id' => 'first', 'bytesAdded' => 6])]],
+            'another end' => [[self::backup(['id' => 'first', 'bytesAdded' => 5, 'endedAt' => '2026-03-01T09:31:01Z'])]],
+            'another one at the start' => [[self::backup(['id' => 'other']), $first]],
+            'another one between' => [[$first, self::backup(['id' => 'other']), self::backup(['id' => 'second'])]],
+            'a later one differs' => [[$first, self::backup(['id' => 'second', 'filesNew' => 99])]],
+        ];
+    }
+
+    public function test_a_copy_of_a_computer_that_still_reports_takes_nothing_from_it(): void
+    {
+        $this->checkIn();
+        $copy = Computer::factory()->for($this->computer->user)->create(['key_hash' => hash('sha256', 'rsc_'.str_repeat('d', 43))]);
+
+        $this->withToken('rsc_'.str_repeat('d', 43))->postJson(self::CHECK_INS, self::report())->assertNoContent();
+
+        $this->assertModelExists($this->computer);
+        $this->assertSame([1, 1], [$this->computer->runs()->count(), $copy->runs()->count()]);
+    }
+
+    public function test_of_two_old_ones_with_the_same_history_the_last_goes_on(): void
+    {
+        // Both from before this server put them together.
+        $this->checkIn();
+        $older = Computer::factory()->for($this->computer->user)->create(['disconnected_at' => now()->subYear(), 'key_hash' => null]);
+        Run::create(['computer_id' => $older->id] + Run::sole()->replicate()->getAttributes());
+        $again = $this->connectAgain();
+
+        $this->checkIn()->assertNoContent();
+
+        $this->assertModelMissing($this->computer);
+        $this->assertSame([1, 1], [$older->runs()->count(), $again->runs()->count()]);
     }
 
     public function test_two_computers_can_use_the_same_run_id(): void
@@ -303,6 +388,15 @@ final class CheckInTest extends TestCase
 
         $this->assertDatabaseCount('runs', 200);
         $this->checkIn(['runs' => [...$runs, self::backup()]])->assertUnprocessable();
+    }
+
+    /** The same computer with a new key, although this test uses the old one's text. */
+    private function connectAgain(?int $silentAfterDays = null): Computer
+    {
+        $this->computer->refresh()->update(['silent_after_days' => $silentAfterDays]);
+        $this->computer->disconnect();
+
+        return Computer::factory()->for($this->computer->user)->create(['key_hash' => hash('sha256', self::KEY)]);
     }
 
     private function asOwner(): static
