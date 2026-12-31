@@ -292,6 +292,17 @@ final class LostAccessTest extends TestCase
         $event->finish($this->app, 1);
     }
 
+    public function test_the_scheduler_asks_for_merged_accounts_once_sign_in_is_set_up(): void
+    {
+        $event = collect(app(Schedule::class)->events())->sole(fn (Event $event): bool => str_contains((string) $event->command, 'consume-identity-merges'));
+
+        $this->assertSame('*/5 * * * *', $event->expression);
+        $this->assertTrue($event->runInBackground, 'It must not hold up the emails.');
+        $this->assertTrue($event->filtersPass($this->app));
+        config(['bherila-auth.oauth_client.client_id' => null]);
+        $this->assertFalse($event->filtersPass($this->app));
+    }
+
     private function someone(string $subject, string $email, string $provider = 'auth-manager'): User
     {
         return tap(User::factory()->make(['name' => 'Sam Rivera', 'email' => $email])
